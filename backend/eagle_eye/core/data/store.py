@@ -56,7 +56,7 @@ def _clean_value(value: Any) -> Any:
     return value
 
 
-def _records(df: pd.DataFrame) -> list[dict]:
+def records(df: pd.DataFrame) -> list[dict]:
     return [{k: _clean_value(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
 
 
@@ -360,7 +360,7 @@ class MarketStore:
                 f"ORDER BY l.{sort_col} {order}, l.symbol ASC LIMIT ? OFFSET ?",
                 [*params, page_size, (page - 1) * page_size],
             ).fetchdf()
-        return _records(df), int(total)
+        return records(df), int(total)
 
     def query_limit_summary(self, trade_date: date) -> dict:
         glob = self._glob(self.limit_dir)
