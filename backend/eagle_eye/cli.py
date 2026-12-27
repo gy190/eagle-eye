@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import sys
+from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
@@ -89,6 +92,26 @@ def _cmd_scheduler(_args) -> int:
     return 0
 
 
+@contextmanager
+def _market_lock(settings):
+    from eagle_eye.core.jobs import acquire_market_lock, release_market_lock
+    from eagle_eye.db import SessionLocal, init_db
+
+    init_db(settings)
+    owner = f"cli-{os.getpid()}"
+    with SessionLocal() as session:
+        acquired = acquire_market_lock(session, owner)
+    if not acquired:
+        print("another market writer is running; try later", file=sys.stderr)
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        with SessionLocal() as session:
+            release_market_lock(session, owner)
+
+
 def _cmd_backfill(args) -> int:
     from eagle_eye.config import get_settings
     from eagle_eye.core.data.backfill import backfill
@@ -98,23 +121,28 @@ def _cmd_backfill(args) -> int:
     from eagle_eye.core.timeutil import today_cn
 
     settings = get_settings()
-    store = MarketStore(settings.data_dir)
-    start = date.fromisoformat(args.start)
-    end = date.fromisoformat(args.end) if args.end else today_cn()
-    symbols = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
-    meta_source = AkShareMetaSource()
-    res = backfill(
-        store,
-        BaoStockDailySource(),
-        AkShareSnapshotSource(),
-        meta_source,
-        start,
-        end,
-        symbols=symbols,
-        meta_source=meta_source,
-    )
-    print(json.dumps(res, ensure_ascii=False))
-    return 0
+    with _market_lock(settings) as ok:
+        if not ok:
+            return 1
+        store = MarketStore(settings.data_dir)
+        start = date.fromisoformat(args.start)
+        end = date.fromisoformat(args.end) if args.end else today_cn()
+        symbols = (
+            [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
+        )
+        meta_source = AkShareMetaSource()
+        res = backfill(
+            store,
+            BaoStockDailySource(),
+            AkShareSnapshotSource(),
+            meta_source,
+            start,
+            end,
+            symbols=symbols,
+            meta_source=meta_source,
+        )
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
 
 
 def _cmd_update_daily(_args) -> int:
@@ -122,10 +150,14 @@ def _cmd_update_daily(_args) -> int:
     from eagle_eye.core.data.store import MarketStore
     from eagle_eye.core.data.updater import update_daily
 
-    store = MarketStore(get_settings().data_dir)
-    res = update_daily(store, _make_snapshot_source())
-    print(json.dumps(res, ensure_ascii=False))
-    return 0
+    settings = get_settings()
+    with _market_lock(settings) as ok:
+        if not ok:
+            return 1
+        store = MarketStore(settings.data_dir)
+        res = update_daily(store, _make_snapshot_source())
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
 
 
 def _cmd_poll_realtime(_args) -> int:
@@ -145,10 +177,14 @@ def _cmd_catch_up(_args) -> int:
     from eagle_eye.core.data.store import MarketStore
     from eagle_eye.scheduler import catch_up
 
-    store = MarketStore(get_settings().data_dir)
-    res = catch_up(store, BaoStockDailySource(), _make_snapshot_source())
-    print(json.dumps(res, ensure_ascii=False))
-    return 0
+    settings = get_settings()
+    with _market_lock(settings) as ok:
+        if not ok:
+            return 1
+        store = MarketStore(settings.data_dir)
+        res = catch_up(store, BaoStockDailySource(), _make_snapshot_source())
+        print(json.dumps(res, ensure_ascii=False))
+        return 0
 
 
 def _cmd_dump_openapi(args) -> int:
