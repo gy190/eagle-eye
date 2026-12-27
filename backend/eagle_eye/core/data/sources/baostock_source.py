@@ -10,15 +10,30 @@ from eagle_eye.core.symbols import board_of, normalize_symbol, to_baostock
 logger = logging.getLogger(__name__)
 
 DAILY_COLUMNS = [
-    "symbol", "trade_date", "open", "high", "low", "close", "pre_close", "volume",
-    "amount", "adj_factor", "turnover_rate", "volume_ratio", "total_mv", "circ_mv",
-    "pe_ttm", "pb_mrq", "is_st", "trade_status", "name",
+    "symbol",
+    "trade_date",
+    "open",
+    "high",
+    "low",
+    "close",
+    "pre_close",
+    "volume",
+    "amount",
+    "adj_factor",
+    "turnover_rate",
+    "volume_ratio",
+    "total_mv",
+    "circ_mv",
+    "pe_ttm",
+    "pb_mrq",
+    "is_st",
+    "trade_status",
+    "name",
 ]
 BASIC_COLUMNS = ["symbol", "name", "board", "list_date"]
 
 _DAILY_FIELDS = (
-    "date,open,high,low,close,preclose,volume,amount,turn,"
-    "tradestatus,pctChg,peTTM,pbMRQ,isST"
+    "date,open,high,low,close,preclose,volume,amount,turn,tradestatus,pctChg,peTTM,pbMRQ,isST"
 )
 
 
@@ -35,13 +50,26 @@ def _bs_session():
         bs.logout()
 
 
-def normalize_baostock_daily(raw: pd.DataFrame | None, hfq: pd.DataFrame | None, symbol: str) -> pd.DataFrame:
+def normalize_baostock_daily(
+    raw: pd.DataFrame | None, hfq: pd.DataFrame | None, symbol: str
+) -> pd.DataFrame:
     if raw is None or raw.empty:
         return pd.DataFrame(columns=DAILY_COLUMNS)
     df = pd.DataFrame(index=raw.index)
     df["symbol"] = normalize_symbol(symbol)
     df["trade_date"] = pd.to_datetime(raw["date"], errors="coerce").dt.date
-    for col in ["open", "high", "low", "close", "preclose", "volume", "amount", "turn", "peTTM", "pbMRQ"]:
+    for col in [
+        "open",
+        "high",
+        "low",
+        "close",
+        "preclose",
+        "volume",
+        "amount",
+        "turn",
+        "peTTM",
+        "pbMRQ",
+    ]:
         df[col] = pd.to_numeric(raw[col], errors="coerce")
     df = df.rename(
         columns={
@@ -55,7 +83,9 @@ def normalize_baostock_daily(raw: pd.DataFrame | None, hfq: pd.DataFrame | None,
     if hfq is not None and not hfq.empty:
         hfq_close = pd.to_numeric(hfq["close"], errors="coerce")
         dates = pd.to_datetime(hfq["date"], errors="coerce").dt.date
-        hfq_map = {d: c for d, c in zip(dates, hfq_close, strict=False) if pd.notna(d) and pd.notna(c)}
+        hfq_map = {
+            d: c for d, c in zip(dates, hfq_close, strict=False) if pd.notna(d) and pd.notna(c)
+        }
     factors = []
     for d, c in zip(df["trade_date"], df["close"], strict=False):
         if d in hfq_map and pd.notna(c) and c > 0:
@@ -79,7 +109,9 @@ def normalize_baostock_daily(raw: pd.DataFrame | None, hfq: pd.DataFrame | None,
 
 
 class BaoStockDailySource:
-    def _query(self, bs, code: str, fields: str, start: date, end: date, adjustflag: str) -> pd.DataFrame:
+    def _query(
+        self, bs, code: str, fields: str, start: date, end: date, adjustflag: str
+    ) -> pd.DataFrame:
         rs = bs.query_history_k_data_plus(
             code,
             fields,

@@ -213,9 +213,7 @@ class MarketStore:
         if glob is None:
             return None
         with self._con() as con:
-            row = con.execute(
-                "SELECT max(trade_date) FROM read_parquet(?)", [glob]
-            ).fetchone()
+            row = con.execute("SELECT max(trade_date) FROM read_parquet(?)", [glob]).fetchone()
         if not row or row[0] is None:
             return None
         value = row[0]
@@ -453,7 +451,12 @@ class MarketStore:
             pre_close = row.get("pre_close")
             close = row.get("close")
             pct_chg = None
-            if pre_close is not None and not pd.isna(pre_close) and pre_close > 0 and close is not None:
+            if (
+                pre_close is not None
+                and not pd.isna(pre_close)
+                and pre_close > 0
+                and close is not None
+            ):
                 pct_chg = round((float(close) / float(pre_close) - 1) * 100, 2)
             trade_date = row.get("trade_date")
             if isinstance(trade_date, pd.Timestamp):

@@ -10,13 +10,33 @@ from eagle_eye.core.symbols import normalize_symbol
 logger = logging.getLogger(__name__)
 
 SPOT_COLUMNS = [
-    "symbol", "name", "close", "pct_chg", "open", "high", "low", "pre_close",
-    "volume", "amount", "turnover_rate", "volume_ratio", "total_mv", "circ_mv",
-    "pe_ttm", "pb_mrq", "is_st",
+    "symbol",
+    "name",
+    "close",
+    "pct_chg",
+    "open",
+    "high",
+    "low",
+    "pre_close",
+    "volume",
+    "amount",
+    "turnover_rate",
+    "volume_ratio",
+    "total_mv",
+    "circ_mv",
+    "pe_ttm",
+    "pb_mrq",
+    "is_st",
 ]
 ZT_POOL_COLUMNS = [
-    "symbol", "seal_amount", "first_seal_time", "last_seal_time",
-    "open_times", "zt_stat", "consecutive_boards", "industry",
+    "symbol",
+    "seal_amount",
+    "first_seal_time",
+    "last_seal_time",
+    "open_times",
+    "zt_stat",
+    "consecutive_boards",
+    "industry",
 ]
 DT_POOL_COLUMNS = ["symbol", "seal_amount", "last_seal_time"]
 ZB_POOL_COLUMNS = ["symbol", "open_times"]
