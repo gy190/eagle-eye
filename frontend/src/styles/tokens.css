@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light;
+  --ee-plane: #f4f6f9;
+  --ee-surface: #ffffff;
+  --ee-ink: #14181f;
+  --ee-ink-2: #5b6472;
+  --ee-hairline: #e3e7ed;
+  --ee-primary: #1f4fd8;
+  --ee-up: #d8342b;
+  --ee-down: #0b7d55;
+  --ee-amber: #9a6700;
+  --ee-up-bg: rgba(216, 52, 43, 0.08);
+  --ee-down-bg: rgba(11, 125, 85, 0.08);
+  --ee-series-1: #257de0;
+  --ee-series-2: #f47230;
+  --ee-series-3: #00b894;
+  --ee-series-4: #f2a600;
+  --ee-radius-sm: 2px;
+  --ee-radius-md: 4px;
+  --ee-radius-lg: 8px;
+  --ee-space-1: 4px;
+  --ee-space-2: 8px;
+  --ee-space-3: 12px;
+  --ee-space-4: 16px;
+  --ee-space-5: 24px;
+  --ee-space-6: 32px;
+  --ee-space-7: 48px;
+  --ee-nav-height: 56px;
+  --ee-tape-height: 32px;
+  --ee-shadow-overlay: 0 8px 24px rgba(20, 24, 31, 0.16);
+  --ee-font-ui: "HarmonyOS Sans SC", "PingFang SC", "Microsoft YaHei", "Noto Sans SC",
+    system-ui, sans-serif;
+  --ee-font-num: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ee-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ee-plane: #0e1116;
+  --ee-surface: #161b22;
+  --ee-ink: #e8ecf2;
+  --ee-ink-2: #94a0b0;
+  --ee-hairline: #2a323d;
+  --ee-primary: #6e93ff;
+  --ee-up: #f05a50;
+  --ee-down: #2fb88a;
+  --ee-amber: #e0a030;
+  --ee-up-bg: rgba(240, 90, 80, 0.14);
+  --ee-down-bg: rgba(47, 184, 138, 0.14);
+  --ee-series-1: #338ced;
+  --ee-series-2: #e76624;
+  --ee-series-3: #00a888;
+  --ee-series-4: #d28e05;
+  --ee-shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.5);
+}

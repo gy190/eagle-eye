@@ -1,0 +1,58 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--ee-plane);
+  color: var(--ee-ink);
+  font-family: var(--ee-font-ui);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: var(--ee-primary);
+  text-decoration: none;
+}
+
+button {
+  font-family: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ee-primary);
+  outline-offset: 2px;
+}
+
+.ee-num {
+  font-family: var(--ee-font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.ee-up {
+  color: var(--ee-up);
+}
+
+.ee-down {
+  color: var(--ee-down);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

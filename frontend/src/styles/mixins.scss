@@ -1,0 +1,31 @@
+$bp-sm: 768px;
+$bp-md: 1024px;
+$bp-lg: 1280px;
+
+@mixin mobile {
+  @media (max-width: #{$bp-md - 1px}) {
+    @content;
+  }
+}
+
+@mixin phone {
+  @media (max-width: #{$bp-sm - 1px}) {
+    @content;
+  }
+}
+
+@mixin ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@mixin num {
+  font-family: var(--ee-font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+@mixin focus-ring {
+  outline: 2px solid var(--ee-primary);
+  outline-offset: 2px;
+}

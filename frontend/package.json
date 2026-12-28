@@ -1,0 +1,32 @@
+{
+  "name": "eagle-eye-web",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=26" },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "gen:api": "openapi-typescript ../backend/openapi.json -o src/api/schema.d.ts"
+  },
+  "dependencies": {
+    "vue": "^3.5",
+    "vue-router": "^4.4",
+    "pinia": "^2.2",
+    "element-plus": ">=2.8",
+    "echarts": ">=5.5",
+    "axios": "^1.7",
+    "dayjs": "^1.11",
+    "lucide-vue-next": ">=0.460"
+  },
+  "devDependencies": {
+    "vite": ">=6",
+    "@vitejs/plugin-vue": ">=5",
+    "typescript": ">=5.6",
+    "vue-tsc": ">=2.1",
+    "sass": ">=1.77",
+    "unplugin-vue-components": ">=0.27",
+    "unplugin-auto-import": ">=0.18",
+    "openapi-typescript": ">=7"
+  }
+}
