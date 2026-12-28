@@ -161,4 +161,5 @@ def backfill(
     status = "ok" if not failed else "partial"
     _write_log(end, status, result, None, started_at)
     _write_progress({"done": processed, "total": len(targets), "failed": failed, "status": status})
+    record_schema_version()
     return result
