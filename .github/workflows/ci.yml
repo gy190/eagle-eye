@@ -13,5 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "26"
+      - name: Install frontend dependencies
+        run: cd frontend && npm ci
       - name: Run checks
         run: bash scripts/check.sh

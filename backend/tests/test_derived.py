@@ -124,3 +124,36 @@ def test_zt_count_10d_and_amplitude():
     out = compute_limit_daily(df, meta_rows([("600001.SH", "主板", date(2020, 1, 1))]), CAL)
     assert list(out.zt_count_10d) == [1, 2]
     assert out.iloc[0].amplitude == pytest.approx((11.0 - 10.0) / 10.0 * 100)
+
+
+def test_missing_list_date_is_skipped_not_mature():
+    df = daily_rows([("600001.SH", date(2026, 12, 25), 10.0, 11.0, 11.0, 10.0)])
+    meta = pd.DataFrame(
+        [
+            {
+                "symbol": "600001.SH",
+                "name": "甲",
+                "board": "主板",
+                "list_date": None,
+                "industry": "测试",
+            }
+        ]
+    )
+    out = compute_limit_daily(df, meta, CAL)
+    assert out.empty
+
+
+def test_initial_boards_not_applied_after_suspension_at_window_start():
+    df = pd.concat(
+        [
+            daily_rows([("600001.SH", date(2026, 12, 25), 10.0, 11.0, 11.0, 10.0)]),
+            daily_rows([("600002.SH", date(2026, 12, 24), 10.0, 10.2, 10.1, 10.0)]),
+        ],
+        ignore_index=True,
+    )
+    meta = meta_rows(
+        [("600001.SH", "主板", date(2020, 1, 1)), ("600002.SH", "主板", date(2020, 1, 1))]
+    )
+    out = compute_limit_daily(df, meta, CAL, initial_boards={"600001.SH": 4})
+    row = out[out["symbol"] == "600001.SH"].iloc[0]
+    assert row["consecutive_boards"] == 1

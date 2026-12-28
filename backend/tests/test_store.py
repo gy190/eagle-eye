@@ -204,3 +204,50 @@ def test_write_daily_upserts_and_list_dates(tmp_path):
     assert s.latest_daily_date() == date(2026, 12, 24)
     assert s.list_limit_dates() == ["2026-12-25"]
     assert s.last_boards_before(date(2026, 12, 28)) == {"600001.SH": 3, "300001.SZ": 2}
+
+
+def test_kline_includes_limit_status(tmp_path):
+    s = MarketStore(tmp_path / "data")
+    daily = pd.DataFrame(
+        {
+            "symbol": ["600001.SH"] * 2,
+            "trade_date": [date(2026, 12, 24), date(2026, 12, 25)],
+            "open": [10.0, 11.0],
+            "high": [10.0, 11.0],
+            "low": [10.0, 11.0],
+            "close": [10.0, 11.0],
+            "pre_close": [9.5, 10.0],
+            "volume": [1e5, 1e5],
+            "amount": [1e6, 1e6],
+            "adj_factor": [1.0, 1.0],
+        }
+    )
+    s.write_daily(daily)
+    s.write_limit_daily(
+        pd.DataFrame(
+            [{"symbol": "600001.SH", "trade_date": date(2026, 12, 25), "limit_status": "涨停"}]
+        )
+    )
+    items = s.query_kline("600001.SH", adjust="none")
+    assert items[0]["limit_status"] is None and items[1]["limit_status"] == "涨停"
+
+
+def test_kline_skips_rows_with_missing_prices(tmp_path):
+    s = MarketStore(tmp_path / "data")
+    daily = pd.DataFrame(
+        {
+            "symbol": ["600001.SH", "600001.SH"],
+            "trade_date": [date(2026, 12, 24), date(2026, 12, 25)],
+            "open": [float("nan"), 11.0],
+            "high": [float("nan"), 11.0],
+            "low": [float("nan"), 11.0],
+            "close": [float("nan"), 11.0],
+            "pre_close": [10.0, 10.0],
+            "volume": [0.0, 1e5],
+            "amount": [0.0, 1e6],
+            "adj_factor": [1.0, 1.0],
+        }
+    )
+    s.write_daily(daily)
+    items = s.query_kline("600001.SH", adjust="none")
+    assert len(items) == 1 and items[0]["trade_date"] == "2026-12-25"

@@ -280,3 +280,46 @@ def test_zt_pool_enrichment_and_board_mismatch_warning(tmp_path):
     ld = store.read_limit_daily(date(2026, 12, 25)).iloc[0]
     assert ld.seal_amount == 1e8 and ld.zt_stat == "3/2"
     assert any("mismatch" in w for w in res["warnings"])
+
+
+def test_suspended_stock_rows_are_dropped_before_validation(tmp_path):
+    store = seed_store_with_prev_day(tmp_path)
+    snap = spot_df([("600001.SH", 10.0, 11.0, 11.0, 10.0, "甲")])
+    suspended = snap.iloc[0].to_dict()
+    suspended.update(
+        {
+            "symbol": "600002.SH",
+            "name": "停牌股",
+            "close": None,
+            "open": None,
+            "high": None,
+            "low": None,
+            "pct_chg": None,
+        }
+    )
+    full = pd.concat([snap, pd.DataFrame([suspended])], ignore_index=True)
+    res = update_daily(
+        store,
+        FakeSnap(full),
+        trade_date=date(2026, 12, 25),
+        now=dt(2026, 12, 25, 15, 10),
+        min_rows=1,
+    )
+    assert res["rows"] == 1
+    assert set(store.read_daily(start=date(2026, 12, 25))["symbol"]) == {"600001.SH"}
+
+
+def test_new_symbol_without_meta_list_date_is_not_misclassified(tmp_path):
+    store = seed_store_with_prev_day(tmp_path)
+    snap = spot_df([("600009.SH", 10.0, 14.4, 14.4, 12.0, "新股")])
+    res = update_daily(
+        store,
+        FakeSnap(snap),
+        trade_date=date(2026, 12, 25),
+        now=dt(2026, 12, 25, 15, 10),
+        min_rows=1,
+    )
+    assert res["limit_rows"] == 0
+    meta = store.read_stock_meta()
+    row = meta[meta["symbol"] == "600009.SH"].iloc[0]
+    assert row["list_date"] == date(2026, 12, 25)

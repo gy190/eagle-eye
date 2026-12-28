@@ -256,3 +256,84 @@ def test_eastmoney_fast_fetch_spot_paginates(monkeypatch):
     assert calls == [1, 2]
     assert len(df) == 3
     assert set(df["symbol"]) == {"600000.SH", "000001.SZ", "300750.SZ"}
+
+
+def test_normalize_baostock_daily_computes_volume_ratio():
+    dates = ["2026-12-18", "2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]
+    vols = ["100", "100", "100", "100", "100", "200"]
+    raw = pd.DataFrame(
+        {
+            "date": dates,
+            "open": ["10"] * 6,
+            "high": ["10"] * 6,
+            "low": ["10"] * 6,
+            "close": ["10"] * 6,
+            "preclose": ["10"] * 6,
+            "volume": vols,
+            "amount": ["1000"] * 6,
+            "turn": ["1"] * 6,
+            "tradestatus": ["1"] * 6,
+            "pctChg": ["0"] * 6,
+            "peTTM": ["8"] * 6,
+            "pbMRQ": ["1"] * 6,
+            "isST": ["0"] * 6,
+        }
+    )
+    df = normalize_baostock_daily(raw, None, "600000.SH")
+    assert len(df) == 6
+    assert df.iloc[-1]["volume_ratio"] == pytest.approx(2.0)
+    assert pd.isna(df.iloc[0]["volume_ratio"])
+
+
+def test_normalize_baostock_daily_drops_suspended_rows():
+    raw = pd.DataFrame(
+        {
+            "date": ["2026-12-24", "2026-12-25"],
+            "open": ["", "10"],
+            "high": ["", "10"],
+            "low": ["", "10"],
+            "close": ["", "10"],
+            "preclose": ["10", "10"],
+            "volume": ["0", "100"],
+            "amount": ["0", "1000"],
+            "turn": ["0", "1"],
+            "tradestatus": ["0", "1"],
+            "pctChg": ["0", "0"],
+            "peTTM": ["8", "8"],
+            "pbMRQ": ["1", "1"],
+            "isST": ["0", "0"],
+        }
+    )
+    df = normalize_baostock_daily(raw, None, "600000.SH")
+    assert len(df) == 1 and df.iloc[0]["trade_date"].isoformat() == "2026-12-25"
+
+
+def test_fallback_snapshot_source_switches_on_pool_error():
+    from datetime import date as _date
+
+    class Primary(_FakeSnap):
+        def fetch_zt_pool(self, trade_date):
+            raise RuntimeError("pool boom")
+
+    src = FallbackSnapshotSource(primary=Primary(), fallback=_FakeSnap())
+    src.fetch_zt_pool(_date(2026, 12, 25))
+    st = src.status()
+    assert st["source"] == "fallback" and "pool boom" in st["last_error"]
+
+
+def test_akshare_pool_raises_on_error(monkeypatch):
+    import sys
+    import types
+    from datetime import date as _date
+
+    from eagle_eye.core.data.sources.akshare_source import AkShareSnapshotSource
+
+    fake = types.ModuleType("akshare")
+
+    def boom(**kwargs):
+        raise RuntimeError("down")
+
+    fake.stock_zt_pool_em = boom
+    monkeypatch.setitem(sys.modules, "akshare", fake)
+    with pytest.raises(RuntimeError):
+        AkShareSnapshotSource().fetch_zt_pool(_date(2026, 12, 25))

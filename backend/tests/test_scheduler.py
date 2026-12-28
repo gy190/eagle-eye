@@ -168,6 +168,8 @@ def test_scheduler_job_ids_and_times(settings):
         "job_requests",
         "meta_refresh",
         "share_capital_refresh",
+        "meta_refresh_retry",
+        "share_capital_retry",
         "catch_up",
     }
     assert expected <= set(jobs)
@@ -189,3 +191,51 @@ def test_refresh_meta_adds_new_stock_and_extends_calendar(tmp_path):
     assert len(concepts) == 1 and concepts.iloc[0]["concept"] == "芯片"
     res2 = refresh_meta(store, FakeDailySource(), FakeAkshare(), now=dt(2026, 12, 25, 17, 31))
     assert res2["new_symbols"] == []
+
+
+def _daily_row(day, symbol="600001.SH"):
+    return {
+        "symbol": symbol,
+        "trade_date": day,
+        "open": 10.0,
+        "high": 10.2,
+        "low": 9.9,
+        "close": 10.1,
+        "pre_close": 10.0,
+        "volume": 1e5,
+        "amount": 1e6,
+        "adj_factor": 1.0,
+        "turnover_rate": 2.0,
+        "volume_ratio": 1.0,
+        "total_mv": 1e10,
+        "circ_mv": 8e9,
+        "pe_ttm": 20.0,
+        "pb_mrq": 2.0,
+        "is_st": False,
+        "trade_status": "交易",
+        "name": "甲",
+    }
+
+
+class FailingDailySource:
+    def fetch_daily(self, symbol, start, end):
+        raise RuntimeError("down")
+
+
+def test_find_missing_days_skips_days_present_in_daily(tmp_path):
+    store = _seed(tmp_path)
+    store.write_daily(
+        pd.DataFrame([_daily_row(date(2026, 12, 23)), _daily_row(date(2026, 12, 24))])
+    )
+    assert find_missing_days(store, CAL, now=dt(2026, 12, 28, 8, 30)) == []
+
+
+def test_catch_up_all_failed_is_not_marked_ok(tmp_path):
+    store = _seed(tmp_path)
+    res = catch_up(store, FailingDailySource(), FakeSnap(), now=dt(2026, 12, 28, 8, 30))
+    assert res["filled"] == []
+    assert res["failed"] == ["2026-12-23", "2026-12-24"]
+    assert find_missing_days(store, CAL, now=dt(2026, 12, 28, 8, 30)) == [
+        date(2026, 12, 23),
+        date(2026, 12, 24),
+    ]

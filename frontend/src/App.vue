@@ -115,7 +115,7 @@ function logout(): void {
   </div>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .shell {
   min-height: 100dvh;
   display: flex;
@@ -260,10 +260,15 @@ function logout(): void {
   font-weight: 500;
 }
 
-@media (max-width: 1023px) {
+@include mobile {
   .nav {
     height: 48px;
     padding: 0 var(--ee-space-4);
+  }
+
+  .icon-btn {
+    width: 44px;
+    height: 44px;
   }
 
   .tape {

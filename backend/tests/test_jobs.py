@@ -179,3 +179,88 @@ def test_recover_stale_running_jobs(session_factory):
     assert recover_stale_jobs(s, now=now) == 1
     s.refresh(req2)
     assert req2.status == "failed" and req2.error
+
+
+class _FakeMeta:
+    def fetch_trade_calendar(self):
+        return list(CAL_DATES)
+
+    def fetch_industry_map(self):
+        return pd.DataFrame(columns=["symbol", "industry"])
+
+    def fetch_concept_map(self):
+        return pd.DataFrame(columns=["symbol", "concept"])
+
+    def fetch_share_capital(self, symbol):
+        return pd.DataFrame(columns=["symbol", "change_date", "total_shares", "float_shares"])
+
+
+class _BackfillDaily:
+    def fetch_stock_basic(self):
+        return pd.DataFrame(columns=["symbol", "name", "board", "list_date"])
+
+    def fetch_daily(self, symbol, start, end):
+        return pd.DataFrame()
+
+
+def test_process_backfill_request_supplies_calendar(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path / "data", db_path=tmp_path / "test.db", jwt_secret="x" * 32
+    )
+    init_db(settings)
+    store = MarketStore(tmp_path / "data")
+    with SessionLocal() as session:
+        enqueue_job_request(
+            session, "backfill", {"start": "2026-12-21", "end": "2026-12-25"}, "admin"
+        )
+    processed = process_job_requests(
+        store,
+        _BackfillDaily(),
+        FakeSnap(pd.DataFrame()),
+        meta_source=_FakeMeta(),
+        now=dt(2026, 12, 28, 9, 0),
+    )
+    assert processed == 1
+    assert store.read_calendar().dates
+    with SessionLocal() as session:
+        assert session.query(JobRequest).one().status == "done"
+
+
+def test_recover_stale_jobs_keeps_live_running_job(session_factory):
+    s = session_factory()
+    now = dt(2026, 12, 25, 15, 10)
+    req = JobRequest(
+        job_type="backfill",
+        params_json="{}",
+        status="running",
+        attempts=0,
+        started_at=dt(2026, 12, 25, 10, 0).isoformat(timespec="seconds"),
+    )
+    s.add(req)
+    s.flush()
+    s.add(
+        JobLock(
+            name="market_writer",
+            owner=f"job-{req.id}",
+            acquired_at=dt(2026, 12, 25, 15, 0).isoformat(timespec="seconds"),
+            expires_at=dt(2026, 12, 25, 17, 0).isoformat(timespec="seconds"),
+        )
+    )
+    s.commit()
+    assert recover_stale_jobs(s, now=now) == 0
+    s.refresh(req)
+    assert req.status == "running"
+
+
+def test_lock_heartbeat_keeps_lock_alive(session_factory):
+    import time
+
+    from eagle_eye.core.jobs import acquire_lock_with_heartbeat, release_lock_with_heartbeat
+
+    stop = acquire_lock_with_heartbeat("hb-test", ttl_seconds=2, interval_seconds=0.05)
+    assert stop is not None
+    time.sleep(2.3)
+    s = session_factory()
+    assert acquire_market_lock(s, "other", ttl_seconds=60) is False
+    release_lock_with_heartbeat("hb-test", stop)
+    assert acquire_market_lock(s, "other", ttl_seconds=60) is True

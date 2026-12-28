@@ -157,6 +157,7 @@ class KlineItem(BaseModel):
     volume: float | None = None
     amount: float | None = None
     pct_chg: float | None = None
+    limit_status: str | None = None
 
 
 class KlineResponse(BaseModel):

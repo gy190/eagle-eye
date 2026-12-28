@@ -93,6 +93,7 @@ def compute_limit_daily(
     df = df.sort_values(["symbol", "trade_date"]).reset_index(drop=True)
     cal_dates = calendar.dates
     cal_first = cal_dates[0] if cal_dates else None
+    global_first = df["trade_date"].min()
 
     out_rows: list[dict] = []
     for symbol, group in df.groupby("symbol", sort=False):
@@ -113,12 +114,16 @@ def compute_limit_daily(
                     expected_next = None
                 if trade_date != expected_next:
                     prev_boards = 0
-            if list_date is None or (cal_first is not None and list_date < cal_first):
+            if prev_date is None and trade_date != global_first:
+                prev_boards = 0
+            if list_date is None:
+                list_days = 0
+            elif cal_first is not None and list_date < cal_first:
                 list_days = 9999
             else:
                 list_days = calendar.count_trading_days(list_date, trade_date)
             is_st = _as_bool(row.get("is_st"))
-            pct = limit_pct(str(symbol), is_st, list_days)
+            pct = None if list_date is None else limit_pct(str(symbol), is_st, list_days)
             status = classify_bar(row["high"], row["close"], row["pre_close"], pct)
             boards = next_consecutive_boards(prev_boards, status)
             prev_boards = boards

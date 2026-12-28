@@ -221,6 +221,35 @@ class MarketStore:
         value = row[0]
         return value if isinstance(value, date) else pd.Timestamp(value).date()
 
+    def daily_dates_between(self, start: date, end: date) -> set[date]:
+        glob = self._glob(self.daily_dir)
+        if glob is None:
+            return set()
+        with self._con() as con:
+            rows = con.execute(
+                "SELECT DISTINCT trade_date FROM read_parquet(?) WHERE trade_date BETWEEN ? AND ?",
+                [glob, start, end],
+            ).fetchall()
+        out: set[date] = set()
+        for (value,) in rows:
+            if value is None:
+                continue
+            out.add(value if isinstance(value, date) else pd.Timestamp(value).date())
+        return out
+
+    def latest_daily(self, symbol: str) -> dict | None:
+        glob = self._glob(self.daily_dir)
+        if glob is None:
+            return None
+        with self._con() as con:
+            df = con.execute(
+                "SELECT * FROM read_parquet(?) WHERE symbol = ? ORDER BY trade_date DESC LIMIT 1",
+                [glob, symbol],
+            ).fetchdf()
+        if df.empty:
+            return None
+        return records(df)[0]
+
     # ---- limit_daily ----
     def write_limit_daily(self, df: pd.DataFrame) -> None:
         self._write_partitioned(df, self.limit_dir)
@@ -440,6 +469,22 @@ class MarketStore:
             ).fetchone()
         if df.empty:
             return []
+        df = df.dropna(subset=["open", "high", "low", "close"]).reset_index(drop=True)
+        if df.empty:
+            return []
+        limit_glob = self._glob(self.limit_dir)
+        limit_map: dict[str, str] = {}
+        if limit_glob is not None:
+            with self._con() as con2:
+                rows = con2.execute(
+                    "SELECT trade_date, limit_status FROM read_parquet(?) WHERE symbol = ?",
+                    [limit_glob, symbol],
+                ).fetchall()
+            for d, st in rows:
+                if d is None:
+                    continue
+                key = d.isoformat() if isinstance(d, date) else pd.Timestamp(d).date().isoformat()
+                limit_map[key] = st
         latest_adj = float(latest_row[0]) if latest_row and latest_row[0] is not None else 1.0
         items: list[dict] = []
         for row in df.to_dict(orient="records"):
@@ -475,6 +520,7 @@ class MarketStore:
                     "volume": _clean_value(row.get("volume")),
                     "amount": _clean_value(row.get("amount")),
                     "pct_chg": pct_chg,
+                    "limit_status": limit_map.get(trade_date),
                 }
             )
         return items

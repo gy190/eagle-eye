@@ -76,6 +76,11 @@ function pctText(key: string): string {
   return `${value.toFixed(2)}%`;
 }
 
+function pctField(key: string): string {
+  const value = info.value[key];
+  return typeof value === "number" ? `${value.toFixed(2)}%` : "—";
+}
+
 function textOf(key: string): string {
   const value = info.value[key];
   if (value === null || value === undefined || value === "") return "—";
@@ -117,13 +122,6 @@ const visibleFields = computed<FieldDef[]>(() => {
   return fields.value;
 });
 
-const limitThreshold = computed(() => {
-  if (board.value === "创业板" || board.value === "科创板") return 19.5;
-  if (board.value === "北交所") return 29.5;
-  if (isSt.value) return 4.8;
-  return 9.5;
-});
-
 const chartOption = computed<EChartsCoreOption>(() => {
   const currentTheme = theme.value;
   void currentTheme;
@@ -138,7 +136,7 @@ const chartOption = computed<EChartsCoreOption>(() => {
     itemStyle: { color: (i.close ?? 0) >= (i.open ?? 0) ? t.up : t.down },
   }));
   const limitPoints = items
-    .filter((i) => (i.pct_chg ?? 0) >= limitThreshold.value)
+    .filter((i) => i.limit_status === "涨停")
     .map((i) => ({ coord: [i.trade_date ?? "", i.high ?? 0], value: "涨停" }));
   return {
     animation: false,
@@ -328,7 +326,7 @@ function pctClass(value: number | null | undefined): string {
                 <td class="is-num ee-num">{{ fmtPrice(row.close) }}</td>
                 <td class="is-num ee-num" :class="pctClass(row.pct_chg)">{{ fmtPct(row.pct_chg) }}</td>
                 <td class="is-num ee-num">{{ fmtAmount(row.amount) }}</td>
-                <td class="is-num ee-num">{{ fmtText(row.turnover_rate) }}%</td>
+                <td class="is-num ee-num">{{ pctField("turnover_rate") }}</td>
                 <td class="is-num ee-num">{{ fmtAmount(row.seal_amount) }}</td>
                 <td class="ee-num">{{ fmtText(row.first_seal_time) }}</td>
               </tr>
@@ -353,7 +351,7 @@ function pctClass(value: number | null | undefined): string {
   </section>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .stock {
   display: flex;
   flex-direction: column;
@@ -557,13 +555,13 @@ function pctClass(value: number | null | undefined): string {
   font-weight: 600;
 }
 
-@media (max-width: 1279px) {
+@include below-lg {
   .fields {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 767px) {
+@include phone {
   .fields {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

@@ -131,6 +131,8 @@ def test_poll_once_upserts_and_status_modes(tmp_path):
     pool = load_realtime_pool(store, now=dt(2026, 12, 25, 10, 0, 20))
     assert len(pool) == 3
     assert get_realtime_status(store, now=dt(2026, 12, 25, 10, 0, 20))["mode"] == "realtime"
+    assert get_realtime_status(store, now=dt(2026, 12, 25, 15, 30))["mode"] == "closed"
+    store.write_daily(pd.DataFrame({"symbol": ["600001.SH"], "trade_date": [date(2026, 12, 25)]}))
     assert get_realtime_status(store, now=dt(2026, 12, 25, 15, 30))["mode"] == "final"
     assert get_realtime_status(store, now=dt(2026, 12, 26, 10, 0))["mode"] == "closed"
 
@@ -141,3 +143,18 @@ def test_poll_window_boundaries():
     assert is_poll_window(dt(2026, 12, 25, 11, 35), CAL) is True
     assert is_poll_window(dt(2026, 12, 25, 12, 30), CAL) is False
     assert is_poll_window(dt(2026, 12, 26, 10, 0), CAL) is False
+
+
+def test_unknown_new_symbol_without_list_date_skipped():
+    snap = spot_df(
+        [{"symbol": "600009.SH", "last": 14.4, "high": 14.4, "pre_close": 10.0, "name": "新股"}]
+    )
+    empty_meta = pd.DataFrame(columns=["symbol", "name", "board", "list_date", "industry"])
+    pool = build_realtime_pool(snap, {}, empty_meta, CAL, date(2026, 12, 25))
+    assert pool.empty
+
+
+def test_empty_store_status_is_not_final(tmp_path):
+    store = _seed(tmp_path)
+    st = get_realtime_status(store, now=dt(2026, 12, 25, 15, 30))
+    assert st["mode"] == "closed" and st["trade_date"] is None

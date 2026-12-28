@@ -19,10 +19,11 @@ import LimitFilters from "@/components/market/LimitFilters.vue";
 import LimitLadder from "@/components/market/LimitLadder.vue";
 import { useBreakpoint } from "@/composables/useBreakpoint";
 import { useRequest } from "@/composables/useRequest";
+import { useAuthStore } from "@/stores/auth";
 import { useMarketStore } from "@/stores/market";
 import { fmtAmount, fmtPct, fmtPrice, fmtText } from "@/utils/format";
 
-type Kind = "up" | "down" | "consecutive";
+type Kind = "up" | "down" | "consecutive" | "broken";
 type SortKey =
   | "consecutive_boards"
   | "close"
@@ -37,12 +38,14 @@ type SortKey =
 
 const router = useRouter();
 const store = useMarketStore();
+const auth = useAuthStore();
 const { isMobile } = useBreakpoint();
 
 const tabs: { value: Kind; label: string }[] = [
   { value: "up", label: "涨停" },
   { value: "down", label: "跌停" },
   { value: "consecutive", label: "连板" },
+  { value: "broken", label: "炸板" },
 ];
 
 const sortOptions: { value: string; label: string }[] = [
@@ -72,15 +75,15 @@ function defaultFilters(): LimitFilterModel {
     industry: "",
     concept: "",
     is_st: "all",
-    min_boards: undefined,
-    min_mv: undefined,
-    max_mv: undefined,
-    min_amount: undefined,
-    max_amount: undefined,
-    min_turnover: undefined,
-    max_turnover: undefined,
-    min_volume_ratio: undefined,
-    max_volume_ratio: undefined,
+    min_boards: null,
+    min_mv: null,
+    max_mv: null,
+    min_amount: null,
+    max_amount: null,
+    min_turnover: null,
+    max_turnover: null,
+    min_volume_ratio: null,
+    max_volume_ratio: null,
     keyword: "",
   };
 }
@@ -98,6 +101,7 @@ const items = ref<LimitStockItem[]>([]);
 const total = ref(0);
 const appendNext = ref(false);
 const initialized = ref(false);
+const userPickedDate = ref(false);
 const mobilePageSize = 20;
 const filters = reactive<LimitFilterModel>(defaultFilters());
 
@@ -117,6 +121,10 @@ watch(listReq.data, (data) => {
   }
 });
 
+function hasNum(value: number | null | undefined): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
 function buildParams(): LimitQueryParams {
   const params: LimitQueryParams = {
     kind: activeKind.value,
@@ -130,15 +138,15 @@ function buildParams(): LimitQueryParams {
   if (filters.industry.trim()) params.industry = filters.industry.trim();
   if (filters.concept.trim()) params.concept = filters.concept.trim();
   if (filters.is_st !== "all") params.is_st = filters.is_st === "yes";
-  if (filters.min_boards !== undefined) params.min_boards = filters.min_boards;
-  if (filters.min_mv !== undefined) params.min_mv = filters.min_mv * 1e8;
-  if (filters.max_mv !== undefined) params.max_mv = filters.max_mv * 1e8;
-  if (filters.min_amount !== undefined) params.min_amount = filters.min_amount * 1e8;
-  if (filters.max_amount !== undefined) params.max_amount = filters.max_amount * 1e8;
-  if (filters.min_turnover !== undefined) params.min_turnover = filters.min_turnover;
-  if (filters.max_turnover !== undefined) params.max_turnover = filters.max_turnover;
-  if (filters.min_volume_ratio !== undefined) params.min_volume_ratio = filters.min_volume_ratio;
-  if (filters.max_volume_ratio !== undefined) params.max_volume_ratio = filters.max_volume_ratio;
+  if (hasNum(filters.min_boards)) params.min_boards = filters.min_boards;
+  if (hasNum(filters.min_mv)) params.min_mv = filters.min_mv * 1e8;
+  if (hasNum(filters.max_mv)) params.max_mv = filters.max_mv * 1e8;
+  if (hasNum(filters.min_amount)) params.min_amount = filters.min_amount * 1e8;
+  if (hasNum(filters.max_amount)) params.max_amount = filters.max_amount * 1e8;
+  if (hasNum(filters.min_turnover)) params.min_turnover = filters.min_turnover;
+  if (hasNum(filters.max_turnover)) params.max_turnover = filters.max_turnover;
+  if (hasNum(filters.min_volume_ratio)) params.min_volume_ratio = filters.min_volume_ratio;
+  if (hasNum(filters.max_volume_ratio)) params.max_volume_ratio = filters.max_volume_ratio;
   if (filters.keyword.trim()) params.keyword = filters.keyword.trim();
   return params;
 }
@@ -162,9 +170,20 @@ function scheduleReload(): void {
   }, 250);
 }
 
+function onDateChange(): void {
+  userPickedDate.value = true;
+}
+
 watch([activeKind, sortBy, sortOrder, selectedDate, isMobile], () => {
   if (initialized.value) scheduleReload();
 });
+watch(
+  () => store.realtimeStatus?.trade_date,
+  (newDate) => {
+    if (!initialized.value || !newDate || userPickedDate.value) return;
+    if (selectedDate.value !== newDate) selectedDate.value = newDate;
+  },
+);
 watch(filters, () => {
   if (initialized.value) scheduleReload();
 }, { deep: true });
@@ -276,67 +295,67 @@ const activeChips = computed<Chip[]>(() => {
       clear: () => (filters.is_st = "all"),
     });
   }
-  if (filters.min_boards !== undefined) {
+  if (hasNum(filters.min_boards)) {
     chips.push({
       key: "min_boards",
       label: `连板数 ≥ ${filters.min_boards}`,
-      clear: () => (filters.min_boards = undefined),
+      clear: () => (filters.min_boards = null),
     });
   }
-  if (filters.min_mv !== undefined) {
+  if (hasNum(filters.min_mv)) {
     chips.push({
       key: "min_mv",
       label: `流通市值 ≥ ${filters.min_mv} 亿`,
-      clear: () => (filters.min_mv = undefined),
+      clear: () => (filters.min_mv = null),
     });
   }
-  if (filters.max_mv !== undefined) {
+  if (hasNum(filters.max_mv)) {
     chips.push({
       key: "max_mv",
       label: `流通市值 ≤ ${filters.max_mv} 亿`,
-      clear: () => (filters.max_mv = undefined),
+      clear: () => (filters.max_mv = null),
     });
   }
-  if (filters.min_amount !== undefined) {
+  if (hasNum(filters.min_amount)) {
     chips.push({
       key: "min_amount",
       label: `成交额 ≥ ${filters.min_amount} 亿`,
-      clear: () => (filters.min_amount = undefined),
+      clear: () => (filters.min_amount = null),
     });
   }
-  if (filters.max_amount !== undefined) {
+  if (hasNum(filters.max_amount)) {
     chips.push({
       key: "max_amount",
       label: `成交额 ≤ ${filters.max_amount} 亿`,
-      clear: () => (filters.max_amount = undefined),
+      clear: () => (filters.max_amount = null),
     });
   }
-  if (filters.min_turnover !== undefined) {
+  if (hasNum(filters.min_turnover)) {
     chips.push({
       key: "min_turnover",
       label: `换手率 ≥ ${filters.min_turnover}%`,
-      clear: () => (filters.min_turnover = undefined),
+      clear: () => (filters.min_turnover = null),
     });
   }
-  if (filters.max_turnover !== undefined) {
+  if (hasNum(filters.max_turnover)) {
     chips.push({
       key: "max_turnover",
       label: `换手率 ≤ ${filters.max_turnover}%`,
-      clear: () => (filters.max_turnover = undefined),
+      clear: () => (filters.max_turnover = null),
     });
   }
-  if (filters.min_volume_ratio !== undefined) {
+  if (hasNum(filters.min_volume_ratio)) {
     chips.push({
       key: "min_volume_ratio",
       label: `量比 ≥ ${filters.min_volume_ratio}`,
-      clear: () => (filters.min_volume_ratio = undefined),
+      clear: () => (filters.min_volume_ratio = null),
     });
   }
-  if (filters.max_volume_ratio !== undefined) {
+  if (hasNum(filters.max_volume_ratio)) {
     chips.push({
       key: "max_volume_ratio",
       label: `量比 ≤ ${filters.max_volume_ratio}`,
-      clear: () => (filters.max_volume_ratio = undefined),
+      clear: () => (filters.max_volume_ratio = null),
     });
   }
   if (filters.keyword.trim()) {
@@ -435,6 +454,7 @@ onBeforeUnmount(() => {
           :disabled-date="disabledDate"
           :clearable="false"
           placeholder="选择交易日"
+          @change="onDateChange"
           size="small"
           style="width: 150px"
         />
@@ -529,9 +549,22 @@ onBeforeUnmount(() => {
     />
     <EmptyState
       v-else-if="items.length === 0"
-      title="暂无数据"
-      description="该交易日没有符合条件的股票，调整筛选条件或选择其他日期"
-    />
+      :title="availableDates.length === 0 ? '尚无行情数据' : '暂无数据'"
+      :description="
+        availableDates.length === 0
+          ? '先运行历史回补（管理员在「管理」页触发，或命令行 eagle-eye backfill）'
+          : '该交易日没有符合条件的股票，调整筛选条件或选择其他日期'
+      "
+    >
+      <el-button
+        v-if="auth.isAdmin && availableDates.length === 0"
+        size="small"
+        type="primary"
+        @click="router.push('/admin')"
+      >
+        前往数据管理
+      </el-button>
+    </EmptyState>
     <template v-else>
       <div v-if="!isMobile" class="table-wrap">
         <table class="stock-table">
@@ -701,7 +734,7 @@ onBeforeUnmount(() => {
   </section>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .limit {
   display: flex;
   flex-direction: column;
@@ -1051,15 +1084,23 @@ onBeforeUnmount(() => {
   font-size: 12px;
 }
 
-@media (max-width: 1023px) {
+@include mobile {
   .stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 767px) {
+@include phone {
   .limit__head {
     align-items: flex-start;
+  }
+
+  .tabs__btn {
+    min-height: 44px;
+  }
+
+  .chip {
+    min-height: 44px;
   }
 
   .stat {

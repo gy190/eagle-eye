@@ -2,19 +2,21 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from typing import Literal
 
 import duckdb
 from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from eagle_eye.config import Settings
 from eagle_eye.core.calendar import TradingCalendar
 from eagle_eye.core.data.store import DATA_SCHEMA_VERSION, MarketStore
 from eagle_eye.core.timeutil import now_cn
-from eagle_eye.db import SessionLocal, make_engine
+from eagle_eye.db import make_engine
 from eagle_eye.models import AppSetting, RealtimePool
 
 logger = logging.getLogger(__name__)
@@ -41,6 +43,20 @@ def _latest_completed(calendar: TradingCalendar) -> date | None:
         return calendar.prev_trading_day(today)
     except ValueError:
         return cal_dates[-1]
+
+
+@contextmanager
+def _db_session(settings: Settings) -> Iterator[Session | None]:
+    if not settings.db_path.is_file():
+        yield None
+        return
+    engine = make_engine(settings.db_path)
+    session = Session(bind=engine)
+    try:
+        yield session
+    finally:
+        session.close()
+        engine.dispose()
 
 
 def _check_calendar(store: MarketStore) -> CheckResult:
@@ -116,8 +132,10 @@ def _check_stock_meta(store: MarketStore) -> CheckResult:
     return CheckResult("stock_meta", "PASS", f"{len(meta)} stocks")
 
 
-def _check_realtime_pool() -> CheckResult:
-    with SessionLocal() as session:
+def _check_realtime_pool(settings: Settings) -> CheckResult:
+    with _db_session(settings) as session:
+        if session is None:
+            return CheckResult("realtime_pool", "WARN", "database not initialized")
         row = session.get(RealtimePool, 1)
     if row is None:
         return CheckResult("realtime_pool", "WARN", "no realtime pool yet")
@@ -126,8 +144,10 @@ def _check_realtime_pool() -> CheckResult:
     )
 
 
-def _check_schema_version() -> CheckResult:
-    with SessionLocal() as session:
+def _check_schema_version(settings: Settings) -> CheckResult:
+    with _db_session(settings) as session:
+        if session is None:
+            return CheckResult("schema_version", "WARN", "database not initialized")
         row = session.get(AppSetting, "data_schema_version")
     if row is None:
         return CheckResult(
@@ -147,6 +167,8 @@ def _check_schema_version() -> CheckResult:
 
 
 def _check_sqlite_integrity(settings: Settings) -> CheckResult:
+    if not settings.db_path.is_file():
+        return CheckResult("sqlite_integrity", "FAIL", "database file missing")
     engine = make_engine(settings.db_path)
     try:
         with engine.connect() as conn:
@@ -183,8 +205,8 @@ def run_doctor(store: MarketStore, settings: Settings) -> list[CheckResult]:
         ("duplicates", lambda: _check_duplicates(store)),
         ("missing_days", lambda: _check_missing_days(store)),
         ("stock_meta", lambda: _check_stock_meta(store)),
-        ("realtime_pool", _check_realtime_pool),
-        ("schema_version", _check_schema_version),
+        ("realtime_pool", lambda: _check_realtime_pool(settings)),
+        ("schema_version", lambda: _check_schema_version(settings)),
         ("sqlite_integrity", lambda: _check_sqlite_integrity(settings)),
     ]
     results: list[CheckResult] = []

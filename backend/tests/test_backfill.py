@@ -2,6 +2,7 @@ import json
 from datetime import date
 
 import pandas as pd
+import pytest
 
 from eagle_eye.cli import main as cli_main
 from eagle_eye.config import Settings
@@ -141,3 +142,47 @@ def test_cli_dump_openapi(tmp_path, settings):
     assert cli_main(["dump-openapi", "--out", str(out)]) == 0
     spec = json.loads(out.read_text(encoding="utf-8"))
     assert "/api/health" in spec["paths"] and "/api/auth/login" in spec["paths"]
+
+
+class FakeMetaSource:
+    def fetch_trade_calendar(self):
+        return list(CAL_DATES)
+
+    def fetch_industry_map(self):
+        return pd.DataFrame(columns=["symbol", "industry"])
+
+    def fetch_concept_map(self):
+        return pd.DataFrame(columns=["symbol", "concept"])
+
+    def fetch_share_capital(self, symbol):
+        return pd.DataFrame(
+            [
+                {
+                    "symbol": symbol,
+                    "change_date": date(2020, 1, 1),
+                    "total_shares": 1e9,
+                    "float_shares": 8e8,
+                }
+            ]
+        )
+
+
+def test_backfill_with_meta_source_computes_market_cap(tmp_path):
+    _setup_db(tmp_path)
+    store = MarketStore(tmp_path / "data")
+    meta_source = FakeMetaSource()
+    backfill(
+        store,
+        FakeDailySource(),
+        FakeSnapshotSource(),
+        meta_source,
+        date(2026, 12, 21),
+        date(2026, 12, 25),
+        meta_source=meta_source,
+    )
+    daily = store.read_daily()
+    row = daily[
+        (daily["symbol"] == "600001.SH") & (daily["trade_date"] == date(2026, 12, 24))
+    ].iloc[0]
+    assert row["total_mv"] == pytest.approx(11.11e9)
+    assert row["circ_mv"] == pytest.approx(8.888e9)

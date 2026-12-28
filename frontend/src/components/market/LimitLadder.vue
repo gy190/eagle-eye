@@ -34,7 +34,7 @@ function tierClass(boards: number): string {
   </section>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .ladder {
   display: flex;
   gap: var(--ee-space-3);
@@ -128,7 +128,7 @@ function tierClass(boards: number): string {
   color: var(--ee-ink-2);
 }
 
-@media (max-width: 767px) {
+@include phone {
   .ladder {
     flex-direction: column;
     overflow-x: visible;

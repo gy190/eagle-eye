@@ -37,18 +37,26 @@ def market_status(request: Request, _user: CurrentUser) -> MarketStatusResponse:
         reqs = session.scalars(select(JobRequest).order_by(JobRequest.id.desc()).limit(20)).all()
         ds_row = session.get(AppSetting, "data_source_status")
         data_source = json.loads(ds_row.value_json) if ds_row else None
-    recent_logs = [
-        {
-            "id": log.id,
-            "run_date": log.run_date,
-            "run_type": log.run_type,
-            "status": log.status,
-            "error": log.error,
-            "started_at": log.started_at,
-            "finished_at": log.finished_at,
-        }
-        for log in logs
-    ]
+    recent_logs = []
+    for log in logs:
+        detail = None
+        if log.detail_json:
+            try:
+                detail = json.loads(log.detail_json)
+            except (ValueError, TypeError):
+                detail = None
+        recent_logs.append(
+            {
+                "id": log.id,
+                "run_date": log.run_date,
+                "run_type": log.run_type,
+                "status": log.status,
+                "detail": detail,
+                "error": log.error,
+                "started_at": log.started_at,
+                "finished_at": log.finished_at,
+            }
+        )
     return MarketStatusResponse(
         latest_daily_date=latest.isoformat() if latest else None,
         stock_count=0 if meta.empty else len(meta),

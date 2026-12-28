@@ -8,27 +8,7 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
-
-class AkShareMetaSource:
-    def fetch_trade_calendar(self):
-        from eagle_eye.core.data.sources import akshare_source
-
-        return akshare_source.fetch_trade_calendar()
-
-    def fetch_industry_map(self):
-        from eagle_eye.core.data.sources import akshare_source
-
-        return akshare_source.fetch_industry_map()
-
-    def fetch_concept_map(self):
-        from eagle_eye.core.data.sources import akshare_source
-
-        return akshare_source.fetch_concept_map()
-
-    def fetch_share_capital(self, symbol: str):
-        from eagle_eye.core.data.sources import akshare_source
-
-        return akshare_source.fetch_share_capital(symbol)
+from eagle_eye.core.data.meta_refresh import AkShareMetaSource
 
 
 def _make_snapshot_source():
@@ -94,22 +74,15 @@ def _cmd_scheduler(_args) -> int:
 
 @contextmanager
 def _market_lock(settings):
-    from eagle_eye.core.jobs import acquire_market_lock, release_market_lock
-    from eagle_eye.db import SessionLocal, init_db
+    from eagle_eye.core.jobs import market_lock
+    from eagle_eye.db import init_db
 
     init_db(settings)
     owner = f"cli-{os.getpid()}"
-    with SessionLocal() as session:
-        acquired = acquire_market_lock(session, owner)
-    if not acquired:
-        print("another market writer is running; try later", file=sys.stderr)
-        yield False
-        return
-    try:
-        yield True
-    finally:
-        with SessionLocal() as session:
-            release_market_lock(session, owner)
+    with market_lock(owner) as ok:
+        if not ok:
+            print("another market writer is running; try later", file=sys.stderr)
+        yield ok
 
 
 def _cmd_backfill(args) -> int:
@@ -164,8 +137,11 @@ def _cmd_poll_realtime(_args) -> int:
     from eagle_eye.config import get_settings
     from eagle_eye.core.data.realtime import poll_once
     from eagle_eye.core.data.store import MarketStore
+    from eagle_eye.db import init_db
 
-    store = MarketStore(get_settings().data_dir)
+    settings = get_settings()
+    init_db(settings)
+    store = MarketStore(settings.data_dir)
     count = poll_once(store, _make_snapshot_source())
     print(json.dumps({"rows": count}))
     return 0

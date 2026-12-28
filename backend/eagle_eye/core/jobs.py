@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from typing import Any, Literal
 
@@ -16,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 LOCK_NAME = "market_writer"
 MAX_ATTEMPTS = 3
+DEFAULT_LOCK_TTL = 7200
+HEARTBEAT_INTERVAL = 30
 
 
 class JobConflictError(Exception):
@@ -37,7 +41,7 @@ def _iso(dt: datetime) -> str:
 
 
 def acquire_market_lock(
-    session: Session, owner: str, ttl_seconds: int = 7200, now: datetime | None = None
+    session: Session, owner: str, ttl_seconds: int = DEFAULT_LOCK_TTL, now: datetime | None = None
 ) -> bool:
     current = _local_now(now)
     expires = _iso(current + timedelta(seconds=ttl_seconds))
@@ -71,7 +75,7 @@ def acquire_market_lock(
 
 
 def renew_market_lock(
-    session: Session, owner: str, ttl_seconds: int = 7200, now: datetime | None = None
+    session: Session, owner: str, ttl_seconds: int = DEFAULT_LOCK_TTL, now: datetime | None = None
 ) -> bool:
     current = _local_now(now)
     row = session.get(JobLock, LOCK_NAME)
@@ -87,6 +91,60 @@ def release_market_lock(session: Session, owner: str) -> None:
     if row is not None and row.owner == owner:
         session.delete(row)
         session.commit()
+
+
+def start_lock_heartbeat(
+    owner: str,
+    ttl_seconds: int = DEFAULT_LOCK_TTL,
+    interval_seconds: int = HEARTBEAT_INTERVAL,
+) -> threading.Event:
+    stop = threading.Event()
+
+    def _loop() -> None:
+        while not stop.wait(interval_seconds):
+            try:
+                with SessionLocal() as session:
+                    renew_market_lock(session, owner, ttl_seconds=ttl_seconds)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("renew market lock failed: %s", exc)
+
+    threading.Thread(target=_loop, daemon=True, name=f"lock-heartbeat-{owner}").start()
+    return stop
+
+
+def acquire_lock_with_heartbeat(
+    owner: str,
+    ttl_seconds: int = DEFAULT_LOCK_TTL,
+    interval_seconds: int = HEARTBEAT_INTERVAL,
+) -> threading.Event | None:
+    with SessionLocal() as session:
+        if not acquire_market_lock(session, owner, ttl_seconds=ttl_seconds):
+            return None
+    return start_lock_heartbeat(owner, ttl_seconds=ttl_seconds, interval_seconds=interval_seconds)
+
+
+def release_lock_with_heartbeat(owner: str, stop: threading.Event) -> None:
+    stop.set()
+    with SessionLocal() as session:
+        release_market_lock(session, owner)
+
+
+@contextmanager
+def market_lock(
+    owner: str,
+    ttl_seconds: int = DEFAULT_LOCK_TTL,
+    interval_seconds: int = HEARTBEAT_INTERVAL,
+):
+    stop = acquire_lock_with_heartbeat(
+        owner, ttl_seconds=ttl_seconds, interval_seconds=interval_seconds
+    )
+    if stop is None:
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        release_lock_with_heartbeat(owner, stop)
 
 
 def enqueue_job_request(
@@ -120,6 +178,7 @@ def recover_stale_jobs(
     now: datetime | None = None,
     running_timeout_minutes: int = 120,
 ) -> int:
+    del running_timeout_minutes  # liveness is decided by the heartbeat-renewed lock
     current = _local_now(now)
     for lock in session.scalars(select(JobLock)).all():
         try:
@@ -140,16 +199,7 @@ def recover_stale_jobs(
                 lock_ok = datetime.fromisoformat(lock.expires_at) >= current
             except ValueError:
                 lock_ok = False
-        timed_out = False
-        if req.started_at:
-            try:
-                started = datetime.fromisoformat(req.started_at)
-                if started.tzinfo is None:
-                    started = started.replace(tzinfo=TZ)
-                timed_out = (current - started).total_seconds() > running_timeout_minutes * 60
-            except ValueError:
-                timed_out = True
-        if lock_ok and not timed_out:
+        if lock_ok:
             continue
         req.attempts = int(req.attempts or 0) + 1
         if req.attempts >= MAX_ATTEMPTS:
@@ -170,6 +220,7 @@ def _run_request(
     daily_source: Any,
     snapshot_source: Any,
     now: datetime,
+    meta_source: Any = None,
 ) -> None:
     params = json.loads(req.params_json or "{}")
     if req.job_type == "daily_update":
@@ -178,21 +229,25 @@ def _run_request(
         update_daily(store, snapshot_source, now=now)
     elif req.job_type == "backfill":
         from eagle_eye.core.data.backfill import backfill
+        from eagle_eye.core.data.meta_refresh import AkShareMetaSource
 
+        if meta_source is None:
+            meta_source = AkShareMetaSource()
         start = (
             date.fromisoformat(params["start"])
             if params.get("start")
-            else (now.date() - timedelta(days=730))
+            else now.date() - timedelta(days=730)
         )
         end = date.fromisoformat(params["end"]) if params.get("end") else now.date()
         backfill(
             store,
             daily_source,
             snapshot_source,
-            None,
+            meta_source,
             start,
             end,
             symbols=params.get("symbols"),
+            meta_source=meta_source,
         )
     else:
         raise ValueError(f"unknown job_type: {req.job_type}")
@@ -203,6 +258,7 @@ def process_job_requests(
     daily_source: Any,
     snapshot_source: Any,
     now: datetime | None = None,
+    meta_source: Any = None,
 ) -> int:
     current = _local_now(now)
     with SessionLocal() as session:
@@ -212,28 +268,38 @@ def process_job_requests(
         )
         if req is None:
             return 0
-        owner = f"job-{req.id}"
-        if not acquire_market_lock(session, owner, now=current):
-            return 0
-        req.status = "running"
-        req.started_at = _iso(current)
-        req.error = None
-        session.commit()
         req_id = req.id
+    owner = f"job-{req_id}"
+    stop = acquire_lock_with_heartbeat(owner)
+    if stop is None:
+        return 0
     try:
-        _run_request(store, req, daily_source, snapshot_source, current)
-        status = "done"
-        error = None
-    except Exception as exc:
-        logger.exception("job request %s failed", req_id)
-        status = "failed"
-        error = str(exc)[:500]
-    with SessionLocal() as session:
-        req = session.get(JobRequest, req_id)
-        if req is not None:
-            req.status = status
-            req.error = error
-            req.finished_at = _iso(current)
+        with SessionLocal() as session:
+            req = session.get(JobRequest, req_id)
+            if req is None or req.status != "queued":
+                return 0
+            req.status = "running"
+            req.started_at = _iso(current)
+            req.error = None
             session.commit()
-        release_market_lock(session, owner)
-    return 1
+            req_snapshot = req
+        try:
+            _run_request(
+                store, req_snapshot, daily_source, snapshot_source, current, meta_source=meta_source
+            )
+            status = "done"
+            error = None
+        except Exception as exc:
+            logger.exception("job request %s failed", req_id)
+            status = "failed"
+            error = str(exc)[:500]
+        with SessionLocal() as session:
+            req = session.get(JobRequest, req_id)
+            if req is not None:
+                req.status = status
+                req.error = error
+                req.finished_at = _iso(current)
+                session.commit()
+        return 1
+    finally:
+        release_lock_with_heartbeat(owner, stop)

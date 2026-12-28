@@ -56,3 +56,15 @@ button {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* mobile touch targets (>=44px) */
+@media (max-width: 767px) {
+  .el-button {
+    min-height: 44px;
+  }
+
+  .el-input__wrapper,
+  .el-select__wrapper {
+    min-height: 40px;
+  }
+}

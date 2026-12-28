@@ -2,7 +2,10 @@ import { createPinia } from "pinia";
 import { createApp } from "vue";
 import { ElMessage } from "element-plus";
 
-import "element-plus/dist/index.css";
+import "element-plus/theme-chalk/base.css";
+import "element-plus/theme-chalk/el-message.css";
+import "element-plus/theme-chalk/el-message-box.css";
+import "element-plus/theme-chalk/el-overlay.css";
 import "element-plus/theme-chalk/dark/css-vars.css";
 import "@/styles/tokens.css";
 import "@/styles/base.css";

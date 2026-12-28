@@ -97,6 +97,7 @@ def _update_meta(
     store: MarketStore,
     snap: pd.DataFrame,
     zt_map: dict[str, dict],
+    trade_date: date | None = None,
 ) -> None:
     meta = store.read_stock_meta()
     snap_map = {str(r["symbol"]): r for r in snap.to_dict(orient="records")}
@@ -124,7 +125,7 @@ def _update_meta(
                 "symbol": sym,
                 "name": snap_row.get("name"),
                 "board": board_of(sym),
-                "list_date": None,
+                "list_date": trade_date,
                 "industry": industry if industry is not None and not pd.isna(industry) else None,
                 "is_st": bool(snap_row.get("is_st")),
                 "updated_at": _now_iso(),
@@ -167,6 +168,19 @@ def update_daily(
 
     try:
         snap = snapshot_source.fetch_spot()
+        if snap is not None and not snap.empty:
+            snap = snap.copy()
+            price_cols = ["open", "high", "low", "close", "pre_close"]
+            for col in price_cols:
+                if col in snap.columns:
+                    snap[col] = pd.to_numeric(snap[col], errors="coerce")
+            if all(col in snap.columns for col in price_cols):
+                tradable = (
+                    snap[price_cols].notna().all(axis=1)
+                    & (snap["close"] > 0)
+                    & (snap["pre_close"] > 0)
+                )
+                snap = snap[tradable].reset_index(drop=True)
         _validate_snapshot(snap, min_rows)
     except UpdateError as exc:
         _write_log(trade_date, "failed", None, str(exc), started_at)
@@ -290,7 +304,7 @@ def update_daily(
         limit_today = pd.DataFrame(enriched)
         store.write_limit_daily(limit_today)
 
-    _update_meta(store, snap, zt_map)
+    _update_meta(store, snap, zt_map, trade_date)
 
     res = {
         "trade_date": trade_date.isoformat(),

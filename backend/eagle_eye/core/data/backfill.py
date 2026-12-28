@@ -57,6 +57,46 @@ def _write_log(
         logger.warning("write data_update_logs failed: %s", exc)
 
 
+def _apply_share_capital(store: MarketStore) -> None:
+    share = store.read_share_capital()
+    if share is None or share.empty:
+        return
+    daily = store.read_daily()
+    if daily.empty:
+        return
+    share = share.copy()
+    share["change_date"] = pd.to_datetime(share["change_date"], errors="coerce").dt.date
+    share = share.dropna(subset=["change_date"])
+    share["symbol"] = share["symbol"].astype(str)
+    frames: list[pd.DataFrame] = []
+    for sym, grp in share.groupby("symbol"):
+        sub = daily[daily["symbol"] == sym]
+        if sub.empty:
+            continue
+        left = sub.sort_values("trade_date").copy()
+        left["_td"] = pd.to_datetime(left["trade_date"])
+        right = grp.sort_values("change_date")[
+            ["change_date", "total_shares", "float_shares"]
+        ].copy()
+        right["_cd"] = pd.to_datetime(right["change_date"])
+        merged = pd.merge_asof(
+            left, right.sort_values("_cd"), left_on="_td", right_on="_cd", direction="backward"
+        )
+        merged["total_mv"] = (
+            pd.to_numeric(merged["close"], errors="coerce")
+            * pd.to_numeric(merged["total_shares"], errors="coerce")
+        ).round(2)
+        merged["circ_mv"] = (
+            pd.to_numeric(merged["close"], errors="coerce")
+            * pd.to_numeric(merged["float_shares"], errors="coerce")
+        ).round(2)
+        frames.append(
+            merged.drop(columns=["_td", "_cd", "change_date", "total_shares", "float_shares"])
+        )
+    if frames:
+        store.write_daily(pd.concat(frames, ignore_index=True))
+
+
 def _build_meta(basic: pd.DataFrame, meta_source: Any) -> pd.DataFrame:
     meta = basic.copy()
     meta["industry"] = None
@@ -142,6 +182,7 @@ def backfill(
                 logger.warning("share capital(%s) failed: %s", sym, exc)
         if sc_frames:
             store.write_share_capital(pd.concat(sc_frames, ignore_index=True))
+            _apply_share_capital(store)
 
     if snapshot_source is not None and hasattr(snapshot_source, "fetch_index_daily"):
         try:

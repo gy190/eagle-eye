@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+from contextlib import contextmanager
 from datetime import date, datetime, time
 from typing import Any
 
@@ -13,15 +14,19 @@ from sqlalchemy import select
 
 from eagle_eye.config import Settings
 from eagle_eye.core.data.derived import compute_limit_daily
-from eagle_eye.core.data.meta_refresh import refresh_meta, refresh_share_capital
+from eagle_eye.core.data.meta_refresh import (
+    AkShareMetaSource,
+    refresh_meta,
+    refresh_share_capital,
+)
 from eagle_eye.core.data.realtime import poll_once
 from eagle_eye.core.data.store import MarketStore
 from eagle_eye.core.data.updater import update_daily
 from eagle_eye.core.jobs import (
-    acquire_market_lock,
+    acquire_lock_with_heartbeat,
     process_job_requests,
     recover_stale_jobs,
-    release_market_lock,
+    release_lock_with_heartbeat,
 )
 from eagle_eye.core.timeutil import TZ, is_poll_window, now_cn
 from eagle_eye.db import SessionLocal, init_db
@@ -71,6 +76,39 @@ def _make_daily_source():
     return BaoStockDailySource()
 
 
+@contextmanager
+def _held_lock(owner: str):
+    stop = acquire_lock_with_heartbeat(owner)
+    try:
+        yield stop is not None
+    finally:
+        if stop is not None:
+            release_lock_with_heartbeat(owner, stop)
+
+
+def _already_ok_today(key: str, today: date) -> bool:
+    try:
+        with SessionLocal() as session:
+            row = session.get(AppSetting, key)
+        return row is not None and json.loads(row.value_json) == today.isoformat()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _mark_ok_today(key: str, today: date) -> None:
+    try:
+        with SessionLocal() as session:
+            row = session.get(AppSetting, key)
+            payload = json.dumps(today.isoformat())
+            if row is None:
+                session.add(AppSetting(key=key, value_json=payload))
+            else:
+                row.value_json = payload
+            session.commit()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("mark %s failed: %s", key, exc)
+
+
 def _status_writer(settings: Settings | None = None):
     def _write(status: dict) -> None:
         try:
@@ -117,6 +155,7 @@ def find_missing_days(store: MarketStore, calendar: Any, now: datetime | None = 
     except ValueError:
         window_start = cal_dates[0]
     candidates = calendar.between(window_start, last_completed)
+    existing_dates = store.daily_dates_between(window_start, last_completed)
     with SessionLocal() as session:
         ok_dates = set(
             session.scalars(
@@ -126,7 +165,7 @@ def find_missing_days(store: MarketStore, calendar: Any, now: datetime | None = 
                 )
             ).all()
         )
-    return [d for d in candidates if d.isoformat() not in ok_dates]
+    return [d for d in candidates if d.isoformat() not in ok_dates and d not in existing_dates]
 
 
 def catch_up(
@@ -156,8 +195,17 @@ def catch_up(
             except Exception as exc:  # noqa: BLE001
                 day_failed.append(sym)
                 logger.warning("catch_up fetch %s %s failed: %s", sym, day, exc)
-        if day_rows:
-            store.write_daily(pd.concat(day_rows, ignore_index=True))
+        if not day_rows:
+            _write_update_log(
+                day,
+                "failed",
+                {"filled_rows": 0, "failed": day_failed},
+                "no rows fetched for any symbol",
+                started_at,
+            )
+            failed.append(day.isoformat())
+            continue
+        store.write_daily(pd.concat(day_rows, ignore_index=True))
         window_start = day
         if calendar.dates:
             try:
@@ -173,9 +221,10 @@ def catch_up(
             limit_day = limit_all[limit_all["trade_date"] == day]
             if not limit_day.empty:
                 store.write_limit_daily(limit_day)
+        status = "ok" if not day_failed else "partial"
         _write_update_log(
             day,
-            "ok",
+            status,
             {"filled_rows": int(sum(len(x) for x in day_rows)), "failed": day_failed},
             None,
             started_at,
@@ -205,16 +254,14 @@ def run_daily_update_if_needed(settings: Settings, now: datetime | None = None) 
         )
         if done is not None:
             return {"skipped": True, "reason": "already_ok"}
-        if not acquire_market_lock(session, owner, now=local):
+    with _held_lock(owner) as ok:
+        if not ok:
             return {"skipped": True, "reason": "locked"}
-    try:
-        return update_daily(store, make_snapshot_source(settings), now=local)
-    except Exception as exc:
-        logger.exception("daily update failed")
-        return {"error": str(exc)}
-    finally:
-        with SessionLocal() as session:
-            release_market_lock(session, owner)
+        try:
+            return update_daily(store, make_snapshot_source(settings), now=local)
+        except Exception as exc:
+            logger.exception("daily update failed")
+            return {"error": str(exc)}
 
 
 def run_realtime_poll(settings: Settings, now: datetime | None = None) -> int:
@@ -233,63 +280,66 @@ def run_realtime_poll(settings: Settings, now: datetime | None = None) -> int:
 def run_job_requests(settings: Settings, now: datetime | None = None) -> int:
     store = MarketStore(settings.data_dir)
     return process_job_requests(
-        store, _make_daily_source(), make_snapshot_source(settings), now=now
+        store,
+        _make_daily_source(),
+        make_snapshot_source(settings),
+        now=now,
+        meta_source=AkShareMetaSource(),
     )
 
 
 def run_meta_refresh(settings: Settings, now: datetime | None = None) -> dict:
     local = _local_now(now)
+    today = local.date()
+    if _already_ok_today("meta_refresh_last", today):
+        return {"skipped": True, "reason": "already_ok"}
     store = MarketStore(settings.data_dir)
     owner = f"meta_refresh-{local.strftime('%H%M%S')}"
-    with SessionLocal() as session:
-        if not acquire_market_lock(session, owner, now=local):
+    with _held_lock(owner) as ok:
+        if not ok:
             return {"skipped": True, "reason": "locked"}
-    try:
-        from eagle_eye.cli import AkShareMetaSource
-
-        return refresh_meta(store, _make_daily_source(), AkShareMetaSource(), now=local)
-    except Exception as exc:
-        logger.exception("meta refresh failed")
-        return {"error": str(exc)}
-    finally:
-        with SessionLocal() as session:
-            release_market_lock(session, owner)
+        try:
+            res = refresh_meta(store, _make_daily_source(), AkShareMetaSource(), now=local)
+        except Exception as exc:
+            logger.exception("meta refresh failed")
+            return {"error": str(exc)}
+        if not res.get("warnings"):
+            _mark_ok_today("meta_refresh_last", today)
+        return res
 
 
 def run_share_capital_refresh(settings: Settings, now: datetime | None = None) -> dict:
     local = _local_now(now)
+    today = local.date()
+    if _already_ok_today("share_capital_last", today):
+        return {"skipped": True, "reason": "already_ok"}
     store = MarketStore(settings.data_dir)
     owner = f"share_capital-{local.strftime('%H%M%S')}"
-    with SessionLocal() as session:
-        if not acquire_market_lock(session, owner, now=local):
+    with _held_lock(owner) as ok:
+        if not ok:
             return {"skipped": True, "reason": "locked"}
-    try:
-        from eagle_eye.cli import AkShareMetaSource
-
-        return refresh_share_capital(store, AkShareMetaSource())
-    except Exception as exc:
-        logger.exception("share capital refresh failed")
-        return {"error": str(exc)}
-    finally:
-        with SessionLocal() as session:
-            release_market_lock(session, owner)
+        try:
+            res = refresh_share_capital(store, AkShareMetaSource())
+        except Exception as exc:
+            logger.exception("share capital refresh failed")
+            return {"error": str(exc)}
+        if not res.get("failed"):
+            _mark_ok_today("share_capital_last", today)
+        return res
 
 
 def run_catch_up(settings: Settings, now: datetime | None = None) -> dict:
     local = _local_now(now)
     store = MarketStore(settings.data_dir)
     owner = f"catch_up-{local.strftime('%H%M%S')}"
-    with SessionLocal() as session:
-        if not acquire_market_lock(session, owner, now=local):
+    with _held_lock(owner) as ok:
+        if not ok:
             return {"skipped": True, "reason": "locked"}
-    try:
-        return catch_up(store, _make_daily_source(), make_snapshot_source(settings), now=local)
-    except Exception as exc:
-        logger.exception("catch up failed")
-        return {"error": str(exc)}
-    finally:
-        with SessionLocal() as session:
-            release_market_lock(session, owner)
+        try:
+            return catch_up(store, _make_daily_source(), make_snapshot_source(settings), now=local)
+        except Exception as exc:
+            logger.exception("catch up failed")
+            return {"error": str(exc)}
 
 
 def create_scheduler(settings: Settings) -> BackgroundScheduler:
@@ -332,6 +382,20 @@ def create_scheduler(settings: Settings) -> BackgroundScheduler:
         run_share_capital_refresh,
         CronTrigger(day_of_week="fri", hour=17, minute=40, timezone=TZ),
         id="share_capital_refresh",
+        misfire_grace_time=600,
+        **common,
+    )
+    scheduler.add_job(
+        run_meta_refresh,
+        CronTrigger(day_of_week="mon-fri", hour=18, minute=0, timezone=TZ),
+        id="meta_refresh_retry",
+        misfire_grace_time=600,
+        **common,
+    )
+    scheduler.add_job(
+        run_share_capital_refresh,
+        CronTrigger(day_of_week="fri", hour=18, minute=10, timezone=TZ),
+        id="share_capital_retry",
         misfire_grace_time=600,
         **common,
     )

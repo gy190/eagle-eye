@@ -79,6 +79,20 @@ def normalize_baostock_daily(
             "pbMRQ": "pb_mrq",
         }
     )
+    if "isST" in raw.columns:
+        df["is_st"] = raw["isST"].astype(str).eq("1").to_numpy()
+    else:
+        df["is_st"] = False
+    if "tradestatus" in raw.columns:
+        df["trade_status"] = ["交易" if str(v) == "1" else "停牌" for v in raw["tradestatus"]]
+    else:
+        df["trade_status"] = "交易"
+    price_cols = ["open", "high", "low", "close", "pre_close"]
+    df = df.dropna(subset=price_cols)
+    df = df[(df["close"] > 0) & (df["pre_close"] > 0)]
+    df = df.dropna(subset=["trade_date"]).sort_values("trade_date").reset_index(drop=True)
+    if df.empty:
+        return pd.DataFrame(columns=DAILY_COLUMNS)
     hfq_map: dict[date, float] = {}
     if hfq is not None and not hfq.empty:
         hfq_close = pd.to_numeric(hfq["close"], errors="coerce")
@@ -93,17 +107,10 @@ def normalize_baostock_daily(
         else:
             factors.append(1.0)
     df["adj_factor"] = factors
-    df["volume_ratio"] = float("nan")
+    prev_mean = df["volume"].shift(1).rolling(5, min_periods=5).mean()
+    df["volume_ratio"] = (df["volume"] / prev_mean).round(2)
     df["total_mv"] = float("nan")
     df["circ_mv"] = float("nan")
-    if "isST" in raw.columns:
-        df["is_st"] = raw["isST"].astype(str).eq("1").to_numpy()
-    else:
-        df["is_st"] = False
-    if "tradestatus" in raw.columns:
-        df["trade_status"] = ["交易" if str(s) == "1" else "停牌" for s in raw["tradestatus"]]
-    else:
-        df["trade_status"] = "交易"
     df["name"] = None
     return df[DAILY_COLUMNS].reset_index(drop=True)
 

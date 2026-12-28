@@ -37,6 +37,12 @@ const progress = computed(() => {
   return { done, total, failed, percent, status: p.status ? String(p.status) : "" };
 });
 
+function logWarnings(log: Record<string, unknown>): string {
+  const detail = log.detail as { warnings?: unknown } | null | undefined;
+  const warnings = detail && Array.isArray(detail.warnings) ? detail.warnings.map(String) : [];
+  return warnings.length ? warnings.join("；") : "—";
+}
+
 function jobStatusLabel(value: string): string {
   if (value === "queued") return "排队中";
   if (value === "running") return "运行中";
@@ -296,6 +302,7 @@ onBeforeUnmount(() => stopTracking());
                 <th>状态</th>
                 <th>开始时间</th>
                 <th>结束时间</th>
+                <th>详情/告警</th>
                 <th>错误</th>
               </tr>
             </thead>
@@ -306,6 +313,7 @@ onBeforeUnmount(() => stopTracking());
                 <td>{{ fmtText(log.status as string | undefined) }}</td>
                 <td class="ee-num">{{ fmtTime(log.started_at as string | undefined) }}</td>
                 <td class="ee-num">{{ fmtTime(log.finished_at as string | undefined) }}</td>
+                <td class="cell-error">{{ logWarnings(log) }}</td>
                 <td class="cell-error">{{ fmtText(log.error as string | undefined) }}</td>
               </tr>
             </tbody>
@@ -381,7 +389,7 @@ onBeforeUnmount(() => stopTracking());
   </section>
 </template>
 
-<style scoped>
+<style scoped lang="scss">
 .admin {
   display: flex;
   flex-direction: column;
@@ -531,13 +539,13 @@ onBeforeUnmount(() => stopTracking());
   border-radius: var(--ee-radius-md);
 }
 
-@media (max-width: 1023px) {
+@include mobile {
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 767px) {
+@include phone {
   .panel {
     padding: var(--ee-space-3);
   }

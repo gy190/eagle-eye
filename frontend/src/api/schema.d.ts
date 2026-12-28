@@ -332,6 +332,8 @@ export interface components {
             amount?: number | null;
             /** Pct Chg */
             pct_chg?: number | null;
+            /** Limit Status */
+            limit_status?: string | null;
         };
         /** KlineResponse */
         KlineResponse: {

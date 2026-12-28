@@ -189,6 +189,29 @@ def _daily_rows():
                 "name": "甲",
             }
         )
+    rows.append(
+        {
+            "symbol": "600003.SH",
+            "trade_date": date(2026, 12, 25),
+            "open": 9.6,
+            "high": 10.1,
+            "low": 9.5,
+            "close": 10.0,
+            "pre_close": 9.5,
+            "volume": 1e5,
+            "amount": 1e6,
+            "adj_factor": 1.0,
+            "turnover_rate": 2.0,
+            "volume_ratio": 1.0,
+            "total_mv": 1e10,
+            "circ_mv": 8e9,
+            "pe_ttm": 20.0,
+            "pb_mrq": 2.0,
+            "is_st": False,
+            "trade_status": "交易",
+            "name": "丁",
+        }
+    )
     return pd.DataFrame(rows)
 
 

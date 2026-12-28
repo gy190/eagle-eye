@@ -1,3 +1,4 @@
+import json
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -100,3 +101,30 @@ def test_realtime_mode_served_when_session_active(client, seeded_store, auth_hea
 def test_market_status_includes_requests_and_data_source(client, seeded_store, auth_headers):
     s = client.get("/api/market/status", headers=auth_headers).json()
     assert "recent_requests" in s and "data_source" in s
+
+
+def test_stock_detail_falls_back_to_daily_bar(client, seeded_store, auth_headers):
+    r = client.get("/api/stocks/600003.SH", headers=auth_headers)
+    assert r.status_code == 200
+    info = r.json()["info"]
+    assert info["close"] == 10.0 and info["pct_chg"] is not None
+
+
+def test_market_status_includes_log_detail_warnings(client, seeded_store, auth_headers):
+    from eagle_eye.models import DataUpdateLog
+
+    with SessionLocal() as session:
+        session.add(
+            DataUpdateLog(
+                run_date="2026-12-25",
+                run_type="daily_update",
+                status="ok",
+                detail_json=json.dumps({"warnings": ["pool down"]}),
+            )
+        )
+        session.commit()
+    s = client.get("/api/market/status", headers=auth_headers).json()
+    assert any(
+        isinstance(log.get("detail"), dict) and log["detail"].get("warnings") == ["pool down"]
+        for log in s["recent_logs"]
+    )

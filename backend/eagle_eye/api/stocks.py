@@ -6,7 +6,7 @@ from fastapi import APIRouter, Request
 from eagle_eye.api.deps import CurrentUser
 from eagle_eye.api.errors import AppError
 from eagle_eye.core.data.store import records
-from eagle_eye.core.symbols import normalize_symbol
+from eagle_eye.core.symbols import board_of, normalize_symbol
 from eagle_eye.schemas import KlineItem, KlineResponse, LimitStockItem, StockDetailResponse
 
 router = APIRouter(prefix="/stocks", tags=["stocks"])
@@ -47,6 +47,39 @@ def stock_detail(symbol: str, request: Request, _user: CurrentUser) -> StockDeta
                 ]:
                     if info.get(key) is None:
                         info[key] = _clean(latest.get(key))
+    if info.get("close") is None:
+        daily = store.latest_daily(sym)
+        if daily:
+            for key in [
+                "name",
+                "close",
+                "open",
+                "high",
+                "low",
+                "pre_close",
+                "volume",
+                "amount",
+                "turnover_rate",
+                "volume_ratio",
+                "total_mv",
+                "circ_mv",
+                "pe_ttm",
+                "pb_mrq",
+                "is_st",
+                "trade_date",
+            ]:
+                if info.get(key) is None and daily.get(key) is not None:
+                    info[key] = daily[key]
+            close = daily.get("close")
+            pre = daily.get("pre_close")
+            high = daily.get("high")
+            low = daily.get("low")
+            if info.get("pct_chg") is None and close is not None and pre:
+                info["pct_chg"] = round((float(close) / float(pre) - 1) * 100, 2)
+            if info.get("amplitude") is None and high is not None and low is not None and pre:
+                info["amplitude"] = round((float(high) - float(low)) / float(pre) * 100, 2)
+    if info and info.get("board") is None:
+        info["board"] = board_of(sym)
     if not info:
         raise AppError("NOT_FOUND", "股票不存在", 404)
     concepts_df = store.read_stock_concepts()

@@ -163,3 +163,34 @@ def test_doctor_detects_duplicate_rows(tmp_path):
 
 def test_doctor_cli_exit_code(settings):
     assert cli_main(["doctor"]) == 1
+
+
+def test_doctor_missing_db_does_not_create_file(tmp_path):
+    settings = Settings(
+        data_dir=tmp_path / "data", db_path=tmp_path / "missing.db", jwt_secret="x" * 32
+    )
+    res = {r.name: r for r in run_doctor(MarketStore(tmp_path / "data"), settings)}
+    assert not settings.db_path.exists()
+    assert res["sqlite_integrity"].status == "FAIL"
+
+
+def test_cli_poll_realtime_binds_session(settings, monkeypatch):
+    import pandas as pd
+
+    class FakeSnap:
+        def fetch_spot(self):
+            return pd.DataFrame()
+
+    monkeypatch.setattr("eagle_eye.cli._make_snapshot_source", lambda: FakeSnap())
+    monkeypatch.setattr(
+        "eagle_eye.core.data.realtime.now_cn",
+        lambda: __import__("datetime").datetime(
+            2026,
+            12,
+            28,
+            10,
+            0,
+            tzinfo=__import__("datetime").timezone(__import__("datetime").timedelta(hours=8)),
+        ),
+    )
+    assert cli_main(["poll-realtime", "--once"]) == 0

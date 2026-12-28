@@ -15,15 +15,15 @@ export interface LimitFilterModel {
   industry: string;
   concept: string;
   is_st: "all" | "no" | "yes";
-  min_boards?: number;
-  min_mv?: number;
-  max_mv?: number;
-  min_amount?: number;
-  max_amount?: number;
-  min_turnover?: number;
-  max_turnover?: number;
-  min_volume_ratio?: number;
-  max_volume_ratio?: number;
+  min_boards?: number | null;
+  min_mv?: number | null;
+  max_mv?: number | null;
+  min_amount?: number | null;
+  max_amount?: number | null;
+  min_turnover?: number | null;
+  max_turnover?: number | null;
+  min_volume_ratio?: number | null;
+  max_volume_ratio?: number | null;
   keyword: string;
 }
 

@@ -150,3 +150,25 @@ def refresh_share_capital(
         combined = combined.drop_duplicates(subset=["symbol", "change_date"], keep="last")
         store.write_share_capital(combined)
     return {"updated": len(frames), "failed": failed}
+
+
+class AkShareMetaSource:
+    def fetch_trade_calendar(self):
+        from eagle_eye.core.data.sources import akshare_source
+
+        return akshare_source.fetch_trade_calendar()
+
+    def fetch_industry_map(self):
+        from eagle_eye.core.data.sources import akshare_source
+
+        return akshare_source.fetch_industry_map()
+
+    def fetch_concept_map(self):
+        from eagle_eye.core.data.sources import akshare_source
+
+        return akshare_source.fetch_concept_map()
+
+    def fetch_share_capital(self, symbol: str):
+        from eagle_eye.core.data.sources import akshare_source
+
+        return akshare_source.fetch_share_capital(symbol)

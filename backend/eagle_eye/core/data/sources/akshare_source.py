@@ -159,50 +159,34 @@ class AkShareSnapshotSource:
         return normalize_spot_df(ak.stock_zh_a_spot_em())
 
     def fetch_zt_pool(self, trade_date: date) -> pd.DataFrame:
-        try:
-            import akshare as ak
+        import akshare as ak
 
-            raw = ak.stock_zt_pool_em(date=trade_date.strftime("%Y%m%d"))
-            return normalize_zt_pool(raw)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("fetch_zt_pool(%s) failed: %s", trade_date, exc)
-            return _empty(ZT_POOL_COLUMNS)
+        raw = ak.stock_zt_pool_em(date=trade_date.strftime("%Y%m%d"))
+        return normalize_zt_pool(raw)
 
     def fetch_dt_pool(self, trade_date: date) -> pd.DataFrame:
-        try:
-            import akshare as ak
+        import akshare as ak
 
-            raw = ak.stock_zt_pool_dtgc_em(date=trade_date.strftime("%Y%m%d"))
-            return normalize_dt_pool(raw)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("fetch_dt_pool(%s) failed: %s", trade_date, exc)
-            return _empty(DT_POOL_COLUMNS)
+        raw = ak.stock_zt_pool_dtgc_em(date=trade_date.strftime("%Y%m%d"))
+        return normalize_dt_pool(raw)
 
     def fetch_zb_pool(self, trade_date: date) -> pd.DataFrame:
-        try:
-            import akshare as ak
+        import akshare as ak
 
-            raw = ak.stock_zt_pool_zbgc_em(date=trade_date.strftime("%Y%m%d"))
-            return normalize_zb_pool(raw)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("fetch_zb_pool(%s) failed: %s", trade_date, exc)
-            return _empty(ZB_POOL_COLUMNS)
+        raw = ak.stock_zt_pool_zbgc_em(date=trade_date.strftime("%Y%m%d"))
+        return normalize_zb_pool(raw)
 
     def fetch_index_daily(self, symbol: str, start: date, end: date) -> pd.DataFrame:
-        try:
-            import akshare as ak
+        import akshare as ak
 
-            code = normalize_symbol(symbol).split(".")[0]
-            raw = ak.index_zh_a_hist(
-                symbol=code,
-                period="daily",
-                start_date=start.strftime("%Y%m%d"),
-                end_date=end.strftime("%Y%m%d"),
-            )
-            return normalize_index_daily(raw)
-        except Exception as exc:  # noqa: BLE001
-            logger.warning("fetch_index_daily(%s) failed: %s", symbol, exc)
-            return _empty(INDEX_COLUMNS)
+        code = normalize_symbol(symbol).split(".")[0]
+        raw = ak.index_zh_a_hist(
+            symbol=code,
+            period="daily",
+            start_date=start.strftime("%Y%m%d"),
+            end_date=end.strftime("%Y%m%d"),
+        )
+        return normalize_index_daily(raw)
 
 
 @retry(times=3)

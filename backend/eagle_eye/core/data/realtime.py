@@ -67,7 +67,9 @@ def build_realtime_pool(
         sym = str(r["symbol"])
         m = meta_map.get(sym, {})
         list_date = _to_date(m.get("list_date"))
-        if list_date is None or (cal_first is not None and list_date < cal_first):
+        if list_date is None:
+            continue
+        if cal_first is not None and list_date < cal_first:
             list_days = 9999
         else:
             list_days = calendar.count_trading_days(list_date, trade_date)
@@ -207,11 +209,11 @@ def get_realtime_status(store: Any, now: datetime | None = None) -> dict:
                 "trade_date": today.isoformat(),
                 "latest_daily_date": latest_str,
             }
-    if is_trading_day and (latest == today or local.time() >= time(15, 10)):
+    if is_trading_day and latest is not None and (latest == today or local.time() >= time(15, 10)):
         return {
             "mode": "final",
             "data_time": data_time,
-            "trade_date": (latest or today).isoformat(),
+            "trade_date": latest.isoformat(),
             "latest_daily_date": latest_str,
         }
     return {

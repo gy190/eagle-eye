@@ -29,3 +29,9 @@ $bp-lg: 1280px;
   outline: 2px solid var(--ee-primary);
   outline-offset: 2px;
 }
+
+@mixin below-lg {
+  @media (max-width: #{$bp-lg - 1px}) {
+    @content;
+  }
+}
