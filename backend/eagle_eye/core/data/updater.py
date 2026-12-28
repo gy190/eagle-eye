@@ -8,7 +8,7 @@ from typing import Any
 import pandas as pd
 
 from eagle_eye.core.data.derived import compute_limit_daily
-from eagle_eye.core.data.store import MarketStore
+from eagle_eye.core.data.store import MarketStore, record_schema_version
 from eagle_eye.core.symbols import board_of
 from eagle_eye.core.timeutil import TZ, now_cn
 from eagle_eye.db import SessionLocal
@@ -300,4 +300,5 @@ def update_daily(
         "warnings": warnings,
     }
     _write_log(trade_date, "ok", res, None, started_at)
+    record_schema_version()
     return res

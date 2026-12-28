@@ -187,6 +187,19 @@ def _cmd_catch_up(_args) -> int:
         return 0
 
 
+def _cmd_doctor(_args) -> int:
+    from eagle_eye.config import get_settings
+    from eagle_eye.core.data.doctor import run_doctor
+    from eagle_eye.core.data.store import MarketStore
+
+    settings = get_settings()
+    store = MarketStore(settings.data_dir)
+    results = run_doctor(store, settings)
+    for item in results:
+        print(f"{item.name:<18} {item.status:<4} {item.detail}")
+    return 1 if any(item.status == "FAIL" for item in results) else 0
+
+
 def _cmd_dump_openapi(args) -> int:
     from eagle_eye.app import create_app
     from eagle_eye.config import get_settings
@@ -233,6 +246,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("catch-up", help="fill missing trading days")
     p.set_defaults(func=_cmd_catch_up)
+
+    p = sub.add_parser("doctor", help="run read-only data health checks")
+    p.set_defaults(func=_cmd_doctor)
 
     p = sub.add_parser("dump-openapi", help="write the OpenAPI schema to a JSON file")
     p.add_argument("--out", required=True)

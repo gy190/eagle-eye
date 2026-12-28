@@ -9,7 +9,7 @@ from typing import Any
 import pandas as pd
 
 from eagle_eye.core.data.derived import compute_limit_daily
-from eagle_eye.core.data.store import MarketStore
+from eagle_eye.core.data.store import MarketStore, record_schema_version
 from eagle_eye.core.timeutil import now_cn
 from eagle_eye.db import SessionLocal
 from eagle_eye.models import DataUpdateLog, JobProgress

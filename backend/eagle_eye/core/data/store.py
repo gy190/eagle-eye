@@ -30,6 +30,8 @@ SHARE_CAPITAL_COLUMNS = ["symbol", "change_date", "total_shares", "float_shares"
 CALENDAR_COLUMNS = ["trade_date"]
 INDEX_COLUMNS = ["trade_date", "open", "high", "low", "close", "volume", "amount"]
 
+DATA_SCHEMA_VERSION = 1
+
 _KIND_SQL = {
     "up": "l.limit_status = '涨停'",
     "down": "l.limit_status = '跌停'",
@@ -515,3 +517,24 @@ class MarketStore:
             return df
         df["trade_date"] = pd.to_datetime(df["trade_date"]).dt.date
         return df[(df["trade_date"] >= start) & (df["trade_date"] <= end)].reset_index(drop=True)
+
+
+def record_schema_version() -> None:
+    """Best-effort write of DATA_SCHEMA_VERSION into app_settings."""
+    import json
+    import logging
+
+    from eagle_eye.db import SessionLocal
+    from eagle_eye.models import AppSetting
+
+    try:
+        with SessionLocal() as session:
+            row = session.get(AppSetting, "data_schema_version")
+            payload = json.dumps(DATA_SCHEMA_VERSION)
+            if row is None:
+                session.add(AppSetting(key="data_schema_version", value_json=payload))
+            else:
+                row.value_json = payload
+            session.commit()
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).warning("record schema version failed: %s", exc)
