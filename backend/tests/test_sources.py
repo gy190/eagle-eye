@@ -199,3 +199,60 @@ def test_tencent_quote_normalization():
     assert row["open"] == pytest.approx(10.05)
     assert row["high"] == pytest.approx(10.50)
     assert row["low"] == pytest.approx(10.10)
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._payload
+
+
+def _em_row(code, name, price):
+    return {
+        "f12": code,
+        "f14": name,
+        "f2": price,
+        "f3": 1.0,
+        "f17": price - 0.3,
+        "f15": price + 0.1,
+        "f16": price - 0.5,
+        "f18": price - 0.1,
+        "f5": 1000,
+        "f6": 1e6,
+        "f8": 1.2,
+        "f10": 0.9,
+        "f20": 3e11,
+        "f21": 2.5e11,
+        "f9": 5.1,
+        "f23": 0.6,
+    }
+
+
+def test_eastmoney_fast_fetch_spot_paginates(monkeypatch):
+    from eagle_eye.core.data.sources.eastmoney_fast import EastmoneyFastSnapshot
+
+    pages = {
+        1: {
+            "data": {
+                "total": 3,
+                "diff": [_em_row("600000", "浦发银行", 10.5), _em_row("000001", "平安银行", 11.0)],
+            }
+        },
+        2: {"data": {"total": 3, "diff": [_em_row("300750", "宁德时代", 200.0)]}},
+    }
+    calls = []
+
+    def fake_get(url, params=None, timeout=None, headers=None):
+        calls.append(params["pn"])
+        return _FakeResponse(pages[params["pn"]])
+
+    monkeypatch.setattr("eagle_eye.core.data.sources.eastmoney_fast.httpx.get", fake_get)
+    df = EastmoneyFastSnapshot().fetch_spot()
+    assert calls == [1, 2]
+    assert len(df) == 3
+    assert set(df["symbol"]) == {"600000.SH", "000001.SZ", "300750.SZ"}

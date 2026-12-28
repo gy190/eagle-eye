@@ -37,9 +37,7 @@ class EastmoneyFastSnapshot:
         self._ak = AkShareSnapshotSource()
 
     def fetch_spot(self) -> pd.DataFrame:
-        params = {
-            "pn": 1,
-            "pz": 6000,
+        base_params = {
             "po": 1,
             "np": 1,
             "fltt": 2,
@@ -47,21 +45,30 @@ class EastmoneyFastSnapshot:
             "fid": "f3",
             "fs": _EM_FS,
             "fields": _EM_FIELDS,
+            "pz": 100,
         }
-        resp = httpx.get(
-            _EM_URL,
-            params=params,
-            timeout=self._timeout,
-            headers={"User-Agent": "Mozilla/5.0"},
-        )
-        resp.raise_for_status()
-        payload = resp.json()
-        diff = (payload.get("data") or {}).get("diff") or []
-        if isinstance(diff, dict):
-            diff = list(diff.values())
-        if not diff:
+        headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://quote.eastmoney.com/"}
+        rows: list[dict] = []
+        page = 1
+        while True:
+            params = {**base_params, "pn": page}
+            resp = httpx.get(_EM_URL, params=params, timeout=self._timeout, headers=headers)
+            resp.raise_for_status()
+            payload = resp.json()
+            data = payload.get("data") or {}
+            diff = data.get("diff") or []
+            if isinstance(diff, dict):
+                diff = list(diff.values())
+            if not diff:
+                break
+            rows.extend(diff)
+            total = int(data.get("total") or 0)
+            if len(rows) >= total or page >= 100:
+                break
+            page += 1
+        if not rows:
             raise ValueError("eastmoney snapshot empty")
-        raw = pd.DataFrame(diff).rename(columns=_EM_RENAME)
+        raw = pd.DataFrame(rows).rename(columns=_EM_RENAME)
         return normalize_spot_df(raw)
 
     def fetch_zt_pool(self, trade_date: date) -> pd.DataFrame:
