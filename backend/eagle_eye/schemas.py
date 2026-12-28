@@ -16,6 +16,7 @@ class UserOut(BaseModel):
     username: str
     role: str
     is_active: bool
+    created_at: str | None = None
 
 
 class TokenResponse(BaseModel):

@@ -32,6 +32,7 @@
     system-ui, sans-serif;
   --ee-font-num: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --ee-ease: cubic-bezier(0.2, 0, 0, 1);
+  --ee-on-fill: #ffffff;
 }
 
 :root[data-theme="dark"] {
@@ -52,4 +53,5 @@
   --ee-series-3: #00a888;
   --ee-series-4: #d28e05;
   --ee-shadow-overlay: 0 8px 24px rgba(0, 0, 0, 0.5);
+  --ee-on-fill: #ffffff;
 }

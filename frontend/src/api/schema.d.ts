@@ -559,6 +559,8 @@ export interface components {
             role: string;
             /** Is Active */
             is_active: boolean;
+            /** Created At */
+            created_at?: string | null;
         };
         /** UserUpdate */
         UserUpdate: {
